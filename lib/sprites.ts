@@ -5,8 +5,8 @@
  * a procedural blob never reads as a *thing*. What is authored here is exactly
  * what gets drawn — no density ramp in between — so the silhouettes stay crisp.
  *
- * Authored facing right. The engine mirrors a sprite when it travels left and
- * banks it a few degrees into its own motion.
+ * Authored facing right. The engine mirrors a sprite when it travels left, and
+ * either banks it into its motion or spins it, depending on the spec.
  *
  * All designs are original.
  *
@@ -28,10 +28,7 @@ const ALPHA: Record<string, number> = {
 const SLOT: Record<string, number> = { o: 2, O: 2, ":": 3, "+": 3, "-": 3 };
 
 export type Sprite = {
-  w: number;
-  h: number;
-  ox: number;
-  oy: number;
+  w: number; h: number; ox: number; oy: number;
   g: Int8Array; // glyph index, -1 empty
   a: Float32Array;
   s: Uint8Array; // 1 hull, 2 glow, 3 trim
@@ -58,106 +55,67 @@ export function sprite(rows: string[], anchor?: [number, number]): Sprite {
   return { w, h, ox: anchor ? anchor[0] : (w - 1) / 2, oy: anchor ? anchor[1] : (h - 1) / 2, g, a, s };
 }
 
-/* ───────────────────────────── deep field ─────────────────────────────── */
+/* ─────────────────────────────── the rocket ───────────────────────────── */
 
 /**
- * Bulk hauler. Tail fin at the rear, raised bridge forward, a slung cargo pod
- * under the spine, twin engine bells burning at the back.
+ * A small finned rocket: pointed nose, porthole, swept fins at the tail and a
+ * burning throat. Deliberately little — it should read as one small, brave
+ * thing crossing a very large amount of nothing.
  */
-export const FREIGHTER = sprite([
-  "..................=====.....................",
-  "................=#######=...................",
-  "...............=#########=..................",    
-  "................=#######=...................",
-  "..........=======###=###=...................",
-  ".......===###################=..............",
-  "OOo==###############################=.......",
-  "O@#################################====.....",
-  "O@#####::::::::####################=####=...",
-  "O@###################################==#@#=.",
-  "O@#####::::::::####################=####=...",
-  "O@#################################====.....",
-  "OOo==###############################=.......",
-  ".......===###################=..............",
-  "..........=======#########=.................",
-  "..................=======...................",
-])
-
-/** Interceptor: swept wings raked back from a hot nose. */
-export const INTERCEPTOR = sprite([
-  "=##=.........",
-  ".=###=.......",
+export const ROCKET_A = sprite([
+  "..==.........",
   "..=###=......",
-  "...=####=....",
-  "oO@#########=",
-  "...=####=....",
+  "oO@########=.",
+  "oO@##########",
+  "oO@########=.",
   "..=###=......",
-  ".=###=.......",
-  "=##=.........",
+  "..==.........",
 ]);
 
-/** A tumbling hull, far off. */
-export const DEBRIS = sprite(["..=##=..", ".=####=.", "=##%%##=", ".=####=.", "..=##=.."]);
-
-/* ────────────────────────────── greenwood ─────────────────────────────── */
-
-/** Hooded walker with a lantern held out. */
-export const WALKER = sprite([
-  "..==..",
-  ".=##=.",
-  "=####=",
-  "=####o",
-  "=####O",
-  ".=##=.",
-  ".#..#.",
-  ".#..#.",
+export const ROCKET_B = sprite([
+  "..==.........",
+  "..=###=......",
+  ".O@########=.",
+  ".O@##########",
+  ".O@########=.",
+  "..=###=......",
+  "..==.........",
 ]);
 
-/** Bird: wings up, level, down. */
-export const BIRD_A = sprite(["=#=....=#=", ".=#=..=#=.", "..=#==#=..", "...=##=..."]);
-export const BIRD_B = sprite(["..........", "=##=..=##=", ".=#=##=#=.", "...=##=..."]);
-export const BIRD_C = sprite(["..=#==#=..", ".=#=..=#=.", "=#=....=#=", "...=##=..."]);
-
-/* ────────────────────────────── noir city ─────────────────────────────── */
-
-/**
- * Caped figure in a glide, seen from above: cape spread into two scalloped
- * wings, shoulders and head picked out bright at the centre.
- */
-export const GLIDER = sprite([
-  "...=.............=...",
-  "..=#=...........=#=..",
-  ".=###=.........=###=.",
-  "=#####=.......=#####=",
-  "=######=.....=######=",
-  ".=######=...=######=.",
-  "..=#######=#######=..",
-  "...=####=@@@=####=...",
-  "....=###=@@@=###=....",
-  ".....=##==@==##=.....",
-  "......=#==@==#=......",
-  ".......===@===.......",
-  "..........@..........",
+export const ROCKET_C = sprite([
+  "..==.........",
+  "..=###=......",
+  "oOO########=.",
+  "oOO##########",
+  "oOO########=.",
+  "..=###=......",
+  "..==.........",
 ]);
 
-/** Bat: wings up / down. */
-export const BAT_A = sprite(["=#=..=#=", ".=#==#=.", "..=##=..", "...==..."]);
-export const BAT_B = sprite(["........", "=##==##=", ".=#==#=.", "...==..."]);
+export const ROCKET_FRAMES = [ROCKET_A, ROCKET_B, ROCKET_C, ROCKET_B];
 
-/* ────────────────────────────── sepia room ────────────────────────────── */
+/* ──────────────────────────────── the rocks ───────────────────────────── */
 
-/** Desk lamp throwing light across the room. */
-export const LAMP = sprite([
-  "....=====....",
-  "...=#####=...",
-  "..=#######=..",
-  ".=####O####=.",
-  "......@......",
-  "......#......",
-  "......#......",
-  "....=====....",
-  "...=######=..",
+/** Three sizes of drifting rock, deliberately lopsided so they tumble well. */
+export const ROCK_L = sprite([
+  "...=##=..",
+  "..=#####=",
+  ".=###%###",
+  "=########",
+  "=#####%#=",
+  "=######=.",
+  ".=####=..",
+  "..=##=...",
 ]);
 
-/** A tumbler on the desk. */
-export const GLASS = sprite(["=#####=", "=%%%%%=", "=%%%%%=", "=#####=", ".=====."]);
+export const ROCK_M = sprite([
+  "..=##=.",
+  ".=#####",
+  "=##%###",
+  "=######",
+  ".=###%=",
+  "..=##=.",
+]);
+
+export const ROCK_S = sprite(["=##=", "####", "=##="]);
+export const PEBBLE = sprite(["=#=", "###"]);

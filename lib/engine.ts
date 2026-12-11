@@ -17,6 +17,8 @@
 import { ALPHABET, type Sprite } from "./sprites";
 import { WORLDS, hash, type FlyerSpec, type Palette, type Slot, type SpineSpec, type World } from "./worlds";
 
+type Streak = { x: number; y: number; vx: number; vy: number; life: number };
+
 const STEP = 1000 / 30; // fixed 30fps: steadier, cheaper, and it reads as hand-drawn
 const HOLD = 17_500;
 const SWEEP = 2_500; // 20s per world, sweep included
@@ -96,13 +98,18 @@ export function startEngine(
   let curMotes: Mote[] = [];
   let nextMotes: Mote[] = [];
 
+  let streaks: Streak[] = [];
+  let streakAt = 2600;
+  let clock = 0;
+
   let px = -1e4;
   let py = -1e4;
   let avoidRects: { x: number; y: number; w: number; h: number }[] = [];
   let maskVersion = 0;
 
   const pal = (w: number): Palette => (theme === "dark" ? WORLDS[w].dark : WORLDS[w].light);
-  const slotColor = (p: Palette, s: Slot) => (s === "a" ? p.a : s === "b" ? p.b : s === "c" ? p.c : p.foam);
+  const slotColor = (p: Palette, s: Slot) =>
+    s === "a" ? p.a : s === "b" ? p.b : s === "c" ? p.c : s === "d" ? p.d : p.foam;
 
   /**
    * The clearing. Anything marked [data-avoid] pushes the art away, and this
@@ -233,16 +240,7 @@ export function startEngine(
       const s = f.spec;
       f.t += dt;
 
-      if (s.follow !== undefined && list[s.follow]) {
-        // hunt the leader: hold station a set distance back, never quite closing
-        const lead = list[s.follow];
-        const want = lead.x - Math.sign(s.speed) * (s.gap ?? 150);
-        f.x += (want - f.x) * Math.min(1, sec * 0.9) + s.speed * sec * 0.25;
-        const wantY = lead.y + (s.lane ?? 0);
-        f.y += (wantY - f.y) * Math.min(1, sec * 0.7);
-      } else {
-        f.x += s.speed * sec;
-      }
+      f.x += s.speed * sec;
 
       // gentle vertical drift, deterministic so it never jitters
       const drift = (hash(Math.floor(f.t / 700), s.seed, 17) - 0.5) * (s.drift ?? 0);
@@ -324,6 +322,52 @@ export function startEngine(
     }
   }
 
+  function stepStreaks(dt: number) {
+    const spec = WORLDS[cur].streaks;
+    if (!spec) return;
+    clock += dt;
+    if (clock > streakAt) {
+      // a shooting star, raked down and across, gone in under a second
+      const n = Math.floor(clock / 1000);
+      const fromLeft = hash(n, 1, 311) > 0.5;
+      streaks.push({
+        x: fromLeft ? -40 : W + 40,
+        y: hash(n, 2, 313) * H * 0.7,
+        vx: (fromLeft ? 1 : -1) * spec.speed * (0.7 + hash(n, 3, 317) * 0.6),
+        vy: spec.speed * 0.34 * (0.5 + hash(n, 4, 319) * 0.8),
+        life: 1,
+      });
+      streakAt = clock + spec.every * (0.55 + hash(n, 5, 323) * 0.9);
+    }
+    const sec = dt / 1000;
+    for (const st of streaks) {
+      st.x += st.vx * sec;
+      st.y += st.vy * sec;
+      st.life -= sec * 1.5;
+    }
+    streaks = streaks.filter((st) => st.life > 0 && st.x > -200 && st.x < W + 200 && st.y < H + 100);
+  }
+
+  function drawStreaks(p: Palette) {
+    const spec = WORLDS[cur].streaks;
+    if (!spec) return;
+    const color = slotColor(p, spec.slot);
+    for (const st of streaks) {
+      for (let t = 0; t < spec.len; t++) {
+        const x = st.x - (st.vx / 60) * t * 0.5;
+        const y = st.y - (st.vy / 60) * t * 0.5;
+        const c = Math.floor(x / cw);
+        const r = Math.floor(y / chh);
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        if (!ownsCell(c, r, false)) continue;
+        const m = maskAt(c, r);
+        if (m <= 0.04) continue;
+        const fade = (1 - t / spec.len) * Math.min(1, st.life * 1.6);
+        stamp(ctx!, color, t === 0 ? 11 : t < 3 ? 8 : t < 6 ? 5 : 0, c, r, fade * m);
+      }
+    }
+  }
+
   function stepMotes(list: Mote[], am: World["ambient"], dt: number) {
     const sec = dt / 1000;
     for (let i = 0; i < list.length; i++) {
@@ -346,7 +390,10 @@ export function startEngine(
     return isNext ? behind : !behind;
   }
 
-  function drawSprite(sp: Sprite, x: number, y: number, ang: number, flip: boolean, p: Palette, isNext: boolean) {
+  function drawSprite(
+    sp: Sprite, x: number, y: number, ang: number, flip: boolean,
+    p: Palette, isNext: boolean, aScale = 1, tint: Slot = "a",
+  ) {
     const cos = Math.cos(-ang);
     const sin = Math.sin(-ang);
     const rad = Math.ceil(Math.hypot(sp.w, sp.h) / 2) + 2;
@@ -372,8 +419,8 @@ export function startEngine(
         if (gi < 0) continue;
         const m = maskAt(cc, rr);
         if (m <= 0.04) continue;
-        const color = sp.s[i] === 2 ? p.b : sp.s[i] === 3 ? p.c : p.a;
-        stamp(ctx!, color, gi, cc, rr, sp.a[i] * m);
+        const color = sp.s[i] === 2 ? p.b : sp.s[i] === 3 ? p.c : slotColor(p, tint);
+        stamp(ctx!, color, gi, cc, rr, sp.a[i] * m * aScale);
       }
     }
   }
@@ -382,8 +429,10 @@ export function startEngine(
     for (const f of list) {
       const s = f.spec;
       const frame = s.frames.length === 1 ? s.frames[0] : s.frames[Math.floor(f.t / (1000 / (s.fps ?? 6))) % s.frames.length];
-      const bank = clamp(f.vy / 90, -1, 1) * (s.bank ?? 0.18);
-      drawSprite(frame, f.x, f.y, s.speed < 0 ? -bank : bank, s.speed < 0, p, isNext);
+      const ang = s.spin
+        ? (f.t / 1000) * s.spin
+        : (s.speed < 0 ? -1 : 1) * clamp(f.vy / 90, -1, 1) * (s.bank ?? 0.18);
+      drawSprite(frame, f.x, f.y, ang, s.speed < 0 && !s.spin, p, isNext, s.alpha ?? 1, s.tint ?? "a");
     }
   }
 
@@ -524,7 +573,7 @@ export function startEngine(
 
     if (live) {
       phaseT += dt;
-      if (!sweeping && phaseT >= HOLD && !holdForever) {
+      if (!sweeping && phaseT >= HOLD && !holdForever && WORLDS.length > 1) {
         sweeping = true;
         phaseT = 0;
         dir = Math.random() < 0.5 ? 1 : -1;
@@ -554,6 +603,7 @@ export function startEngine(
       stepSpines(curSpines, dt);
       stepFlyers(curFlyers, dt);
       stepMotes(curMotes, WORLDS[cur].ambient, dt);
+      stepStreaks(dt);
       if (sweeping) {
         stepSpines(nextSpines, dt);
         stepFlyers(nextFlyers, dt);
@@ -600,6 +650,7 @@ export function startEngine(
     stampSpines(curSpines);
     drawDens(pc, false);
     drawMotes(curMotes, cur, pc, false);
+    drawStreaks(pc);
     drawFlyers(curFlyers, pc, false);
 
     if (sweeping) {
