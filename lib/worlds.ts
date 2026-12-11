@@ -215,8 +215,8 @@ const deepField: World = {
     c: "#7b93d6",
     d: "#b24ddb",
     grid: "rgba(150,180,255,0.055)",
-    muted: "#d7ad5a",
-    ink: "#ffdf96",
+    muted: "#ff2e9a",
+    ink: "#ffa8dc",
   },
   light: {
     bg: "#eef1f6",
@@ -225,8 +225,8 @@ const deepField: World = {
     c: "#6d7d9e",
     d: "#8d3f9e",
     grid: "rgba(50,85,164,0.10)",
-    muted: "#7d5d14",
-    ink: "#4a3608",
+    muted: "#e0007a",
+    ink: "#99004f",
   },
   layers: [
     // far: the gas, the galaxy, the planet and the faintest dust
