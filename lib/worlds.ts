@@ -1,368 +1,361 @@
 /**
- * Four worlds, one mechanism.
+ * Four worlds.
  *
- * Every moving thing on this site is a "spine": a chain of joints that follows
- * its head, with a sine swish running down it. A freighter, a lantern caravan,
- * a gliding figure and a curl of cigar smoke are the same object with different
- * numbers. That is deliberate — it is why four worlds still feel like one site.
+ * Each one is a palette pair (dark = the real night, light = the same scene as
+ * a printed plate), a dense static backdrop, a few hand-drawn sprites that move
+ * through it, and an ambient particle layer.
  *
- * All silhouettes are original. Nothing here reproduces a real film's ships,
- * logos or characters; each world is built from the genre's atmosphere.
+ * The backdrops carry the recognition: a ringed planet, a layered treeline, a
+ * lit skyline in the rain, light through blinds. The sprites give them life.
  */
 
-export const RAMP = ".,:~;+*xo%#@";
+import {
+  BAT_A, BAT_B, BIRD_A, BIRD_B, BIRD_C, DEBRIS, FREIGHTER, GLASS, GLIDER,
+  INTERCEPTOR, LAMP, WALKER, type Sprite,
+} from "./sprites";
 
 export type Slot = "a" | "b" | "c" | "foam";
 
 export type Palette = {
-  bg: string;
-  a: string;
-  b: string;
-  c: string;
-  foam: string;
-  grid: string;
-  muted: string;
-  ink: string;
+  bg: string; a: string; b: string; c: string; foam: string;
+  grid: string; muted: string; ink: string;
 };
 
-export type ActorSpec = {
-  role: "lead" | "chase" | "drift";
-  len: number;
-  link: number;
-  speed: number;
-  wander: number;
-  swish: number;
-  swishHz: number;
-  maxW: number;
-  peak: number;
-  slot: Slot;
-  rise: number;
-  homeY: number | null;
-  homeX: number | null;
-  homePull: number;
-  follow: boolean;
-  x: number;
-  y: number;
-  a: number;
+/** A sprite travelling through the frame. */
+export type FlyerSpec = {
+  frames: Sprite[];
+  fps?: number;
+  x: number; y: number;      // start, as fractions
+  speed: number;             // px/s; negative travels left and mirrors the art
+  bob?: number; bobHz?: number;
+  drift?: number;            // slow vertical wander
+  bank?: number;             // max tilt into its own motion, radians
   seed: number;
+  follow?: number;           // index of the flyer to hunt
+  gap?: number; lane?: number;
+  band?: [number, number];   // vertical range it stays inside
+};
+
+/** Something genuinely formless — smoke. A chain of joints with a swish. */
+export type SpineSpec = {
+  len: number; link: number; speed: number; wander: number;
+  swish: number; swishHz: number; maxW: number; peak: number;
+  slot: Slot; rise: number; homeX: number | null; homePull: number;
+  x: number; y: number; a: number; seed: number;
 };
 
 export type AmbientSpec = {
-  count: number;
-  vx: number;
-  vy: number;
-  jitter: number;
-  trail: number;
-  slot: Slot;
-  glyph: number;
+  count: number; vx: number; vy: number;
+  jitter: number; trail: number; slot: Slot; glyph: number;
 };
+
+export type FieldCtx = { cols: number; rows: number; cw: number; ch: number };
+export type Put = (col: number, row: number, glyph: number, alpha: number, slot: Slot) => void;
+export type Blit = (sp: Sprite, col: number, row: number, slot?: Slot, aScale?: number) => void;
+export type FieldFn = (f: FieldCtx, put: Put, blit: Blit) => void;
 
 export type World = {
   id: string;
-  dark: Palette;
-  light: Palette;
-  actors: ActorSpec[];
+  dark: Palette; light: Palette;
+  flyers: FlyerSpec[];
+  spines: SpineSpec[];
   ambient: AmbientSpec;
   field: FieldFn;
 };
-
-/**
- * Stamps the static layer. `strength` drives both the glyph (via the ramp) and
- * the alpha; pass `glyph` to pin a specific character instead — a star should
- * be a fine point, not whatever the density ramp happens to land on.
- */
-export type Put = (col: number, row: number, strength: number, slot: Slot, glyph?: number) => void;
-export type FieldFn = (cols: number, rows: number, cw: number, ch: number, put: Put) => void;
 
 export function hash(x: number, y: number, s: number): number {
   let a =
     Math.imul(x | 0, 0x27d4eb2d) ^
     Math.imul((y | 0) + 0x165667b1, 0x85ebca6b) ^
     Math.imul((s | 0) + 0x3c6ef372, 0xc2b2ae35);
-  a ^= a >>> 15;
-  a = Math.imul(a, 0x2c1b3c6d);
-  a ^= a >>> 12;
-  a = Math.imul(a, 0x297a2d39);
+  a ^= a >>> 15; a = Math.imul(a, 0x2c1b3c6d);
+  a ^= a >>> 12; a = Math.imul(a, 0x297a2d39);
   a ^= a >>> 15;
   return (a >>> 0) / 4294967296;
 }
 
-const lead = (o: Partial<ActorSpec>): ActorSpec => ({
-  role: "lead",
-  len: 16,
-  link: 8.4,
-  speed: 20,
-  wander: 0.05,
-  swish: 0.8,
-  swishHz: 0.3,
-  maxW: 3,
-  peak: 0.3,
-  slot: "a",
-  rise: 0,
-  homeY: null,
-  homeX: null,
-  homePull: 0,
-  follow: false,
-  x: 0.25,
-  y: 0.3,
-  a: 0.2,
-  seed: 1,
-  ...o,
-});
+// glyph indices into ALPHABET ".,:~;+*xo%#@-=O"
+const DOT = 0, COMMA = 1, COLON = 2, TILDE = 3, SEMI = 4, PLUS = 5,
+  STAR = 6, EX = 7, OH = 8, PCT = 9, HASH = 10, AT = 11, DASH = 12, EQ = 13;
 
-/* ────────────────────────────── 1. deep field ─────────────────────────────
-   A blunt freighter running for open space, three interceptors strung out
-   behind it, never quite closing. Star lattice and two planet limbs behind.  */
+/* ─────────────────────────── 1. deep field ──────────────────────────────
+   A ringed planet low and right, a thick starfield, and a bulk hauler being
+   run down by three interceptors.                                          */
 
 const deepField: World = {
   id: "deep-field",
   dark: {
-    bg: "#04060e",
-    a: "#ece7db",
-    b: "#e2674a",
-    c: "#5e74ad",
-    foam: "#9db0ff",
-    grid: "rgba(150,170,255,0.05)",
-    muted: "#8b93b5",
-    ink: "#eef1f8",
+    bg: "#04060e", a: "#eae5d8", b: "#ff7a45", c: "#5b73b4", foam: "#9db0ff",
+    grid: "rgba(150,170,255,0.05)", muted: "#8b93b5", ink: "#eef1f8",
   },
   light: {
-    bg: "#eef0f3",
-    a: "#16233a",
-    b: "#a8381f",
-    c: "#6d7b96",
-    foam: "#2f4a63",
-    grid: "rgba(50,85,164,0.10)",
-    muted: "#5c6675",
-    ink: "#10192b",
+    bg: "#eef0f3", a: "#16233a", b: "#b03c1d", c: "#71809c", foam: "#2f4a63",
+    grid: "rgba(50,85,164,0.10)", muted: "#5c6675", ink: "#10192b",
   },
-  actors: [
-    lead({ len: 18, speed: 23, maxW: 2.9, peak: 0.2, swish: 0.9, swishHz: 0.26, x: 0.22, y: 0.3, a: 0.22, seed: 3 }),
-    lead({ role: "chase", len: 9, link: 6.2, speed: 27, wander: 0.11, swish: 1.1, swishHz: 0.55, maxW: 1.05, peak: 0.32, slot: "b", follow: true, x: 0.08, y: 0.42, a: 0.1, seed: 11 }),
-    lead({ role: "chase", len: 8, link: 6.2, speed: 26, wander: 0.13, swish: 1.2, swishHz: 0.62, maxW: 1.0, peak: 0.32, slot: "b", follow: true, x: 0.04, y: 0.22, a: 0.3, seed: 17 }),
-    lead({ role: "chase", len: 8, link: 6.2, speed: 28, wander: 0.1, swish: 1.0, swishHz: 0.5, maxW: 1.0, peak: 0.32, slot: "b", follow: true, x: 0.1, y: 0.62, a: -0.1, seed: 23 }),
-    lead({ role: "drift", len: 4, link: 8, speed: 6, wander: 0.04, swish: 0.3, swishHz: 0.1, maxW: 1.3, peak: 0.5, slot: "c", x: 0.78, y: 0.78, a: Math.PI + 0.2, seed: 31 }),
-    lead({ role: "drift", len: 3, link: 8, speed: 5, wander: 0.04, swish: 0.3, swishHz: 0.1, maxW: 1.1, peak: 0.5, slot: "c", x: 0.9, y: 0.16, a: Math.PI - 0.4, seed: 37 }),
+  flyers: [
+    { frames: [FREIGHTER], x: 0.26, y: 0.3, speed: 26, bob: 7, bobHz: 0.1, drift: 16, bank: 0.1, seed: 3, band: [0.12, 0.44] },
+    { frames: [INTERCEPTOR], x: 0.05, y: 0.33, speed: 26, bob: 5, bobHz: 0.5, drift: 40, bank: 0.3, seed: 11, follow: 0, gap: 230, lane: 34 },
+    { frames: [INTERCEPTOR], x: 0.02, y: 0.24, speed: 26, bob: 5, bobHz: 0.62, drift: 44, bank: 0.3, seed: 17, follow: 0, gap: 300, lane: -40 },
+    { frames: [INTERCEPTOR], x: 0.0, y: 0.38, speed: 26, bob: 5, bobHz: 0.44, drift: 36, bank: 0.3, seed: 23, follow: 0, gap: 370, lane: 10 },
+    { frames: [DEBRIS], x: 0.72, y: 0.74, speed: -9, bob: 3, bobHz: 0.08, drift: 8, bank: 0.05, seed: 31, band: [0.6, 0.9] },
   ],
-  ambient: { count: 30, vx: -4, vy: 1, jitter: 0.2, trail: 0, slot: "c", glyph: 0 },
-  field: (cols, rows, cw, ch, put) => {
-    // stars in three tiers, each pinned to a fine glyph so none of them blob
+  spines: [],
+  ambient: { count: 26, vx: -5, vy: 1, jitter: 0.2, trail: 0, slot: "c", glyph: DOT },
+  field: ({ cols, rows, cw, ch }, put) => {
+    // starfield
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const h = hash(c, r, 101);
-        if (h > 0.9988) put(c, r, 0.9, "a", 6); // *
-        else if (h > 0.991) put(c, r, 0.55, "c", 2); // :
-        else if (h > 0.962) put(c, r, 0.3, "c", 0); // .
+        if (h > 0.9975) put(c, r, STAR, 0.95, "a");
+        else if (h > 0.991) put(c, r, PLUS, 0.6, "a");
+        else if (h > 0.972) put(c, r, COLON, 0.42, "c");
+        else if (h > 0.93) put(c, r, DOT, 0.3, "c");
       }
     }
-    // a single planet limb low and to the right: a thin ring, barely filled
-    const ccx = cols * cw * 0.88;
-    const ccy = rows * ch * 1.5;
-    const rad = Math.min(cols * cw, rows * ch) * 0.85;
+    // a ringed planet, low and to the right
+    const cx = cols * 0.8 * cw;
+    const cy = rows * 1.02 * ch;
+    const R = rows * 0.62 * ch;
+    const tilt = -0.22;
+    const cos = Math.cos(tilt), sin = Math.sin(tilt);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const dx = (c * cw - ccx) / rad;
-        const dy = (r * ch - ccy) / rad;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (Math.abs(d - 1) < 0.006) put(c, r, 0.6, "c", 2);
-        else if (d < 1) {
-          const lit = Math.max(0, -dx * 0.6 - dy * 0.8) * (1 - d * 0.6);
-          if (lit > 0.1 && hash(c, r, 7) > 0.88) put(c, r, 0.3, "c", 0);
+        const dx = c * cw - cx;
+        const dy = r * ch - cy;
+        const u = (dx * cos - dy * sin) / (R * 2.05);
+        const v = (dx * sin + dy * cos) / (R * 0.46);
+        const rr = Math.sqrt(u * u + v * v);
+        if (rr > 0.76 && rr < 1.0 && hash(c, r, 55) > 0.25) {
+          const band = Math.abs(rr - 0.88) / 0.12;
+          put(c, r, band < 0.45 ? EQ : DASH, 0.5 - band * 0.2, "c");
         }
+      }
+    }
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const dx = (c * cw - cx) / R;
+        const dy = (r * ch - cy) / R;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 1) continue;
+        if (Math.abs(d - 1) < 0.012) { put(c, r, EQ, 0.75, "c"); continue; }
+        // lit from the upper left, with banded cloud texture
+        const lit = Math.max(0, -dx * 0.55 - dy * 0.84) * (1 - d * 0.35);
+        const bands = 0.5 + 0.5 * Math.sin(dy * 9 + Math.sin(dx * 3) * 0.6);
+        const v = lit * (0.55 + bands * 0.65);
+        if (v < 0.07) continue;
+        const g = v > 0.46 ? PCT : v > 0.3 ? EX : v > 0.18 ? COLON : DOT;
+        if (hash(c, r, 7) > 0.12) put(c, r, g, Math.min(0.78, 0.2 + v), "c");
       }
     }
   },
 };
 
-/* ────────────────────────────── 2. greenwood ──────────────────────────────
-   A ridgeline at dusk. A long caravan of lantern-carriers walks the path;
-   birds break off it and lift. The caravan is one spine, twenty joints.      */
-
-const RIDGE = (xFrac: number) =>
-  0.52 +
-  Math.sin(xFrac * 4.1) * 0.07 +
-  Math.sin(xFrac * 9.3 + 1.1) * 0.035 +
-  Math.sin(xFrac * 17.7 + 2.3) * 0.016;
+/* ──────────────────────────── 2. greenwood ──────────────────────────────
+   Layered ridges falling back into haze, a pine treeline, a river catching
+   the last light, and a lantern procession walking the near path.          */
 
 const greenwood: World = {
   id: "greenwood",
   dark: {
-    bg: "#060c07",
-    a: "#e8d49a",
-    b: "#8fc077",
-    c: "#58905e",
-    foam: "#bfe0a8",
-    grid: "rgba(150,255,180,0.045)",
-    muted: "#8aa08c",
-    ink: "#e7f0e2",
+    bg: "#060d08", a: "#f0dca6", b: "#8fc077", c: "#4f8a5a", foam: "#bfe0a8",
+    grid: "rgba(150,255,180,0.045)", muted: "#8aa08c", ink: "#e7f0e2",
   },
   light: {
-    bg: "#f1f0e3",
-    a: "#5a4420",
-    b: "#44682f",
-    c: "#7e8a6a",
-    foam: "#2f4328",
-    grid: "rgba(70,110,50,0.10)",
-    muted: "#5f6b56",
-    ink: "#222e1c",
+    bg: "#f1f0e3", a: "#6b4c18", b: "#3f6a2c", c: "#5f7a52", foam: "#2f4328",
+    grid: "rgba(70,110,50,0.10)", muted: "#5f6b56", ink: "#222e1c",
   },
-  actors: [
-    lead({ len: 16, link: 7.2, speed: 15, wander: 0.025, swish: 0.3, swishHz: 0.14, maxW: 1.0, peak: 0.5, homeY: 0.62, homePull: 0.055, x: 0.35, y: 0.62, a: 0.05, seed: 5 }),
-    lead({ role: "chase", len: 5, link: 7, speed: 31, wander: 0.24, swish: 1.7, swishHz: 0.95, maxW: 0.8, peak: 0.35, slot: "b", rise: -3.5, x: 0.4, y: 0.5, a: -0.6, seed: 19 }),
-    lead({ role: "chase", len: 4, link: 7, speed: 29, wander: 0.27, swish: 1.8, swishHz: 1.1, maxW: 0.75, peak: 0.35, slot: "b", rise: -4, x: 0.55, y: 0.44, a: -1.1, seed: 29 }),
-    lead({ role: "chase", len: 4, link: 7, speed: 33, wander: 0.22, swish: 1.6, swishHz: 0.85, maxW: 0.75, peak: 0.35, slot: "b", rise: -2.5, x: 0.68, y: 0.36, a: -0.3, seed: 41 }),
-    lead({ role: "drift", len: 3, link: 8, speed: 4, wander: 0.08, swish: 0.4, swishHz: 0.2, maxW: 0.9, peak: 0.5, slot: "a", rise: -2.2, x: 0.3, y: 0.8, a: -1.4, seed: 43 }),
-    lead({ role: "drift", len: 3, link: 8, speed: 4, wander: 0.08, swish: 0.4, swishHz: 0.2, maxW: 0.9, peak: 0.5, slot: "a", rise: -2, x: 0.74, y: 0.86, a: -1.7, seed: 47 }),
+  flyers: [
+    { frames: [WALKER], x: 0.2, y: 0.74, speed: 11, bob: 2.2, bobHz: 1.5, bank: 0, seed: 5, band: [0.72, 0.78] },
+    { frames: [WALKER], x: 0.15, y: 0.75, speed: 11, bob: 2.2, bobHz: 1.7, bank: 0, seed: 15, band: [0.72, 0.78] },
+    { frames: [WALKER], x: 0.1, y: 0.73, speed: 11, bob: 2.2, bobHz: 1.3, bank: 0, seed: 25, band: [0.72, 0.78] },
+    { frames: [WALKER], x: 0.04, y: 0.75, speed: 11, bob: 2.2, bobHz: 1.6, bank: 0, seed: 35, band: [0.72, 0.78] },
+    { frames: [BIRD_A, BIRD_B, BIRD_C, BIRD_B], fps: 7, x: 0.5, y: 0.2, speed: -34, bob: 9, bobHz: 0.3, drift: 30, bank: 0.3, seed: 19, band: [0.08, 0.36] },
+    { frames: [BIRD_A, BIRD_B, BIRD_C, BIRD_B], fps: 8, x: 0.66, y: 0.14, speed: -38, bob: 11, bobHz: 0.38, drift: 34, bank: 0.3, seed: 29, band: [0.06, 0.3] },
+    { frames: [BIRD_A, BIRD_B, BIRD_C, BIRD_B], fps: 6, x: 0.82, y: 0.26, speed: -30, bob: 8, bobHz: 0.26, drift: 26, bank: 0.3, seed: 41, band: [0.1, 0.4] },
   ],
-  ambient: { count: 40, vx: 3, vy: -7, jitter: 0.5, trail: 0, slot: "a", glyph: 0 },
-  field: (cols, rows, cw, ch, put) => {
-    for (let c = 0; c < cols; c++) {
-      const ridge = RIDGE(c / cols) * rows;
-      // the crest reads as a soft treeline, not a rule
-      put(c, Math.round(ridge), 0.7, "c", hash(c, 0, 97) > 0.5 ? 3 : 1);
-      for (let r = Math.round(ridge) + 1; r < rows; r++) {
-        const depth = (r - ridge) / Math.max(1, rows - ridge);
-        // dense just under the skyline, opening up as the ground comes forward
-        const chance = 0.3 * (1 - depth) + 0.03;
-        if (hash(c, r, 211) < chance) put(c, r, 0.5 - depth * 0.24, "c", hash(c, r, 5) > 0.8 ? 2 : 0);
+  spines: [],
+  ambient: { count: 34, vx: 4, vy: -8, jitter: 0.5, trail: 0, slot: "a", glyph: DOT },
+  field: ({ cols, rows }, put) => {
+    const ridge = (xf: number, k: number) =>
+      Math.sin(xf * 2.3 + k) * 0.13 + Math.sin(xf * 5.1 + k * 2.1) * 0.055 + Math.sin(xf * 11.7 + k) * 0.02;
+
+    // three ridges, nearest last and densest
+    const layers = [
+      { base: 0.34, k: 0.0, fill: 0.12, glyph: DOT, alpha: 0.34 },
+      { base: 0.47, k: 1.7, fill: 0.26, glyph: COLON, alpha: 0.5 },
+      { base: 0.6, k: 3.4, fill: 0.46, glyph: SEMI, alpha: 0.68 },
+    ];
+    for (const L of layers) {
+      for (let c = 0; c < cols; c++) {
+        const top = (L.base + ridge(c / cols, L.k)) * rows;
+        put(c, Math.round(top), EQ, L.alpha + 0.15, "c");
+        for (let r = Math.round(top) + 1; r < rows; r++) {
+          const depth = (r - top) / Math.max(1, rows - top);
+          if (hash(c, r, 211 + L.k * 100) < L.fill * (1 - depth * 0.55))
+            put(c, r, L.glyph, L.alpha * (1 - depth * 0.3), "c");
+        }
       }
     }
-    // a handful of trunks breaking the skyline
-    for (let i = 0; i < 7; i++) {
-      const c = Math.floor(hash(i, 3, 307) * cols);
-      const base = RIDGE(c / cols) * rows;
-      const top = base - 2 - hash(i, 9, 311) * 4;
-      for (let r = Math.floor(top); r < base; r++) put(c, r, 0.6, "c", 1);
+
+    // the river, catching light between the mid and near ridge
+    for (let c = 0; c < cols; c++) {
+      const y = (0.665 + Math.sin((c / cols) * 5.5) * 0.012 + Math.sin((c / cols) * 11) * 0.006) * rows;
+      for (let k = 0; k < 4; k++) {
+        if (hash(c, k, 777) > 0.18) put(c, Math.round(y) + k, k === 1 || k === 2 ? TILDE : DASH, 0.78 - k * 0.14, "foam");
+      }
     }
+
+    // pine treeline across the foreground
+    for (let i = 0; i < cols; i += 2) {
+      const c = i + Math.floor(hash(i, 2, 303) * 2);
+      const hgt = 5 + Math.floor(hash(i, 5, 307) * 9);
+      const baseY = Math.round(rows * (0.79 + hash(i, 7, 311) * 0.16));
+      for (let k = 0; k < hgt; k++) {
+        const y = baseY - k;
+        const half = Math.floor((k / hgt) * 2.2);
+        for (let d = -half; d <= half; d++) put(c + d, y, k < 2 ? HASH : d === 0 ? EX : COLON, 0.72 - (k / hgt) * 0.25, "c");
+      }
+    }
+
+    // a watchtower on the far ridge
+    const tc = Math.round(cols * 0.74);
+    const ty = Math.round((0.5 + ridge(0.74, 1.7)) * rows);
+    for (let r = ty - 13; r < ty; r++) {
+      const w = r > ty - 4 ? 3 : 2;
+      for (let d = -w; d <= w; d++) put(tc + d, r, Math.abs(d) === w ? EQ : HASH, 0.6, "c");
+    }
+    put(tc, ty - 14, AT, 0.9, "foam");
   },
 };
 
-/* ────────────────────────────── 3. noir city ──────────────────────────────
-   Rain as falling glyphs, a skyline with lit windows, a searchlight wedge,
-   and an original caped figure gliding roof to roof with bats behind it.     */
+/* ─────────────────────────── 3. noir city ───────────────────────────────
+   A lit skyline in heavy rain under a low moon, a searchlight raking the
+   cloud, and a caped figure gliding between the rooftops.                  */
 
 const noirCity: World = {
   id: "noir-city",
   dark: {
-    bg: "#080a0d",
-    a: "#cfd6e0",
-    b: "#8e97a8",
-    c: "#3c4654",
-    foam: "#e6c66a",
-    grid: "rgba(190,205,230,0.045)",
-    muted: "#8a93a3",
-    ink: "#e8ecf2",
+    bg: "#080a0f", a: "#d6dce6", b: "#9aa3b4", c: "#39435a", foam: "#f0cf72",
+    grid: "rgba(190,205,230,0.045)", muted: "#8a93a3", ink: "#e8ecf2",
   },
   light: {
-    bg: "#eceae7",
-    a: "#1a1d22",
-    b: "#4a5663",
-    c: "#7c848f",
-    foam: "#9c7a28",
-    grid: "rgba(26,29,34,0.09)",
-    muted: "#5a6069",
-    ink: "#15181c",
+    bg: "#eceae7", a: "#15181d", b: "#46525f", c: "#79828e", foam: "#8d6c1e",
+    grid: "rgba(26,29,34,0.09)", muted: "#5a6069", ink: "#15181c",
   },
-  actors: [
-    lead({ len: 15, link: 7.6, speed: 27, wander: 0.07, swish: 0.7, swishHz: 0.24, maxW: 2.2, peak: 0.18, x: 0.18, y: 0.34, a: 0.18, seed: 7 }),
-    lead({ role: "chase", len: 4, link: 6.6, speed: 31, wander: 0.32, swish: 2.1, swishHz: 1.5, maxW: 0.7, peak: 0.35, slot: "b", follow: true, x: 0.06, y: 0.3, a: 0.2, seed: 53 }),
-    lead({ role: "chase", len: 4, link: 6.6, speed: 30, wander: 0.35, swish: 2.2, swishHz: 1.6, maxW: 0.68, peak: 0.35, slot: "b", follow: true, x: 0.03, y: 0.44, a: 0.05, seed: 59 }),
-    lead({ role: "chase", len: 3, link: 6.6, speed: 32, wander: 0.3, swish: 2, swishHz: 1.4, maxW: 0.65, peak: 0.35, slot: "b", follow: true, x: 0.1, y: 0.2, a: 0.35, seed: 61 }),
-    lead({ role: "drift", len: 6, link: 7.2, speed: 5, wander: 0.06, swish: 0.5, swishHz: 0.18, maxW: 1.4, peak: 0.7, slot: "c", rise: -8, x: 0.44, y: 0.9, a: -1.5, seed: 67 }),
-    lead({ role: "drift", len: 5, link: 7.2, speed: 5, wander: 0.06, swish: 0.5, swishHz: 0.18, maxW: 1.3, peak: 0.7, slot: "c", rise: -7, x: 0.82, y: 0.92, a: -1.6, seed: 71 }),
+  flyers: [
+    { frames: [GLIDER], x: 0.22, y: 0.3, speed: 30, bob: 10, bobHz: 0.22, drift: 34, bank: 0.26, seed: 7, band: [0.12, 0.42] },
+    { frames: [BAT_A, BAT_B], fps: 11, x: 0.08, y: 0.26, speed: 30, bob: 7, bobHz: 1.1, drift: 60, bank: 0.4, seed: 53, follow: 0, gap: 120, lane: -30 },
+    { frames: [BAT_A, BAT_B], fps: 13, x: 0.04, y: 0.36, speed: 30, bob: 7, bobHz: 1.3, drift: 66, bank: 0.4, seed: 59, follow: 0, gap: 170, lane: 26 },
+    { frames: [BAT_A, BAT_B], fps: 9, x: 0.0, y: 0.22, speed: 30, bob: 7, bobHz: 0.9, drift: 54, bank: 0.4, seed: 61, follow: 0, gap: 215, lane: -8 },
   ],
-  ambient: { count: 105, vx: -11, vy: 96, jitter: 0.1, trail: 2, slot: "b", glyph: 2 },
-  field: (cols, rows, cw, ch, put) => {
-    // one searchlight beam, thin and grainy
+  spines: [],
+  ambient: { count: 190, vx: -16, vy: 150, jitter: 0.1, trail: 2, slot: "b", glyph: COLON },
+  field: ({ cols, rows, cw, ch }, put) => {
+    // low moon, upper right
+    const mx = cols * 0.8 * cw, my = rows * 0.2 * ch, mr = Math.min(cols * cw, rows * ch) * 0.1;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const u = c / cols - 0.26;
-        const v = 1 - r / rows;
-        const along = u * 0.55 + v * 0.84;
-        const across = Math.abs(u * 0.84 - v * 0.55);
-        const halfWidth = 0.045 + along * 0.075;
-        if (along > 0 && across < halfWidth) {
-          const fall = (1 - across / halfWidth) * (1 - along * 0.55);
-          if (fall > 0.08 && hash(c, r, 401) > 0.84) put(c, r, fall * 0.85, "foam", hash(c, r, 3) > 0.7 ? 2 : 0);
+        const d = Math.hypot(c * cw - mx, r * ch - my) / mr;
+        if (d > 1) continue;
+        if (Math.abs(d - 1) < 0.05) put(c, r, EQ, 0.55, "foam");
+        else if (hash(c, r, 9) > 0.25) put(c, r, d > 0.7 ? COLON : hash(c, r, 11) > 0.85 ? PCT : SEMI, 0.4 - d * 0.12, "foam");
+      }
+    }
+
+    // searchlight raking up from a rooftop
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const u = c / cols - 0.3, v = 1 - r / rows;
+        const along = u * 0.5 + v * 0.87, across = Math.abs(u * 0.87 - v * 0.5);
+        const half = 0.03 + along * 0.1;
+        if (along > 0 && across < half) {
+          const fall = (1 - across / half) * (1 - along * 0.6);
+          if (fall > 0.08 && hash(c, r, 401) > 0.72) put(c, r, fall > 0.5 ? COLON : DOT, fall * 0.55, "foam");
         }
       }
     }
-    // skyline: seeded blocks, edges picked out, interiors mostly empty
-    let c = -2;
-    let i = 0;
-    while (c < cols + 2) {
-      const w = 5 + Math.floor(hash(i, 1, 503) * 10);
-      const top = Math.floor(rows * (0.6 + hash(i, 2, 509) * 0.26));
-      for (let cc = c; cc < c + w && cc < cols; cc++) {
-        if (cc < 0) continue;
-        const sideEdge = cc === c || cc === c + w - 1;
-        for (let r = top; r < rows; r++) {
-          if (sideEdge || r === top) put(cc, r, r === top ? 0.7 : 0.55, "c", 2);
-          else if (hash(cc, r, 521 + i) > 0.962) put(cc, r, 0.9, "foam", 4);
-          else if (hash(cc, r, 733 + i) > 0.84) put(cc, r, 0.22, "c", 0);
+
+    // skyline: a deep back rank and a tall front rank, both well lit
+    const rank = (seed: number, lo: number, hi: number, alpha: number, lit: number, slot: Slot) => {
+      let c = -3, i = 0;
+      while (c < cols + 3) {
+        const w = 5 + Math.floor(hash(i, 1, seed) * 12);
+        const top = Math.round(rows * (lo + hash(i, 2, seed) * (hi - lo)));
+        for (let cc = c; cc < c + w; cc++) {
+          if (cc < 0 || cc >= cols) continue;
+          const edge = cc === c || cc === c + w - 1;
+          for (let r = top; r < rows; r++) {
+            if (edge || r === top) { put(cc, r, EQ, alpha + 0.35, slot); continue; }
+            // windows sit on a grid; only some are lit, and the rest read as dark glass
+            const onGrid = (cc - c) % 3 === 1 && (r - top) % 3 === 2;
+            if (onGrid && hash(cc, r, seed + i * 7) > lit) put(cc, r, HASH, 0.9, "foam");
+            else if (onGrid) put(cc, r, COLON, alpha * 0.55, slot);
+            else if (hash(cc, r, seed + 99 + i) > 0.86) put(cc, r, DOT, alpha * 0.4, slot);
+          }
+          // aerial masts
+          if (cc === c + Math.floor(w / 2) && hash(i, 4, seed) > 0.6)
+            for (let r = top - 1 - Math.floor(hash(i, 5, seed) * 5); r < top; r++) put(cc, r, COLON, 0.5, slot);
         }
+        c += w + 1;
+        i++;
       }
-      c += w + 1;
-      i++;
-    }
+    };
+    rank(503, 0.4, 0.58, 0.32, 0.52, "c");
+    rank(907, 0.56, 0.74, 0.52, 0.44, "c");
   },
 };
 
-/* ───────────────────────────── 4. sepia room ──────────────────────────────
-   Light through venetian blinds, dust in the beam, and one long curl of
-   cigar smoke climbing the frame. This world's move is that it barely moves. */
+/* ────────────────────────── 4. sepia room ───────────────────────────────
+   Light through venetian blinds, a desk with a lamp and a glass, dust in the
+   beam, and one long curl of cigar smoke climbing the frame.               */
 
 const sepiaRoom: World = {
   id: "sepia-room",
   dark: {
-    bg: "#0d0906",
-    a: "#e8d9c0",
-    b: "#c68a4a",
-    c: "#4a3524",
-    foam: "#f0c07a",
-    grid: "rgba(240,200,150,0.04)",
-    muted: "#9c8a74",
-    ink: "#f0e6d6",
+    bg: "#0d0906", a: "#f0e2c8", b: "#d0944f", c: "#5a4027", foam: "#f5c87f",
+    grid: "rgba(240,200,150,0.04)", muted: "#9c8a74", ink: "#f0e6d6",
   },
   light: {
-    bg: "#f2ece0",
-    a: "#3a2a1c",
-    b: "#8a5a2b",
-    c: "#a08d74",
-    foam: "#6b4a22",
-    grid: "rgba(90,60,30,0.10)",
-    muted: "#6b5c4a",
-    ink: "#2a1c12",
+    bg: "#f2ece0", a: "#3a2a1c", b: "#8a5a2b", c: "#9c8468", foam: "#6b4a22",
+    grid: "rgba(90,60,30,0.10)", muted: "#6b5c4a", ink: "#2a1c12",
   },
-  actors: [
-    lead({ len: 24, link: 7.2, speed: 10, wander: 0.03, swish: 0.55, swishHz: 0.1, maxW: 2.1, peak: 0.78, rise: -11, homeX: 0.3, homePull: 0.03, x: 0.3, y: 0.92, a: -Math.PI / 2, seed: 2 }),
-    lead({ role: "chase", len: 2, link: 7, speed: 3.5, wander: 0.5, swish: 0.3, swishHz: 0.3, maxW: 0.8, peak: 0.5, slot: "b", rise: -0.6, x: 0.62, y: 0.4, a: 0.4, seed: 73 }),
-    lead({ role: "chase", len: 2, link: 7, speed: 3, wander: 0.55, swish: 0.3, swishHz: 0.3, maxW: 0.75, peak: 0.5, slot: "b", rise: -0.5, x: 0.7, y: 0.56, a: 2.2, seed: 79 }),
-    lead({ role: "chase", len: 2, link: 7, speed: 3.2, wander: 0.52, swish: 0.3, swishHz: 0.3, maxW: 0.75, peak: 0.5, slot: "b", rise: -0.7, x: 0.56, y: 0.66, a: -1.2, seed: 83 }),
-    lead({ role: "drift", len: 3, link: 7.4, speed: 2.5, wander: 0.1, swish: 0.4, swishHz: 0.12, maxW: 0.9, peak: 0.6, slot: "c", rise: -1.5, x: 0.86, y: 0.74, a: -1.6, seed: 89 }),
-    lead({ role: "drift", len: 3, link: 7.4, speed: 2.2, wander: 0.1, swish: 0.4, swishHz: 0.12, maxW: 0.9, peak: 0.6, slot: "c", rise: -1.2, x: 0.14, y: 0.5, a: -1.5, seed: 97 }),
+  flyers: [],
+  spines: [
+    { len: 30, link: 5.2, speed: 9, wander: 0.09, swish: 1.1, swishHz: 0.14, maxW: 1.3, peak: 0.85, slot: "a", rise: -15, homeX: 0.63, homePull: 0.02, x: 0.63, y: 0.88, a: -Math.PI / 2, seed: 2 },
   ],
-  ambient: { count: 52, vx: 2.5, vy: -3, jitter: 0.8, trail: 0, slot: "b", glyph: 0 },
-  field: (cols, rows, cw, ch, put) => {
-    // light through blinds: five slats, slanted, falling off across the room
-    const SLATS = 5;
-    for (let i = 0; i < SLATS; i++) {
-      const y0 = rows * (0.1 + i * 0.165);
+  ambient: { count: 70, vx: 3, vy: -4, jitter: 0.9, trail: 0, slot: "b", glyph: DOT },
+  field: ({ cols, rows }, put, blit) => {
+    // light through the blinds: bold slats, slanting, dying across the room
+    const thick = Math.max(4, Math.round(rows * 0.055));
+    for (let i = 0; i < 6; i++) {
+      const y0 = rows * (-0.02 + i * 0.155);
       for (let c = 0; c < cols; c++) {
-        const slant = (c / cols) * rows * 0.1;
-        const reach = 1 - Math.max(0, (c / cols - 0.05) / 0.62);
-        if (reach <= 0) continue;
-        for (let k = 0; k < 3; k++) {
+        const slant = (c / cols) * rows * 0.15;
+        // the light only reaches so far into the room before it gives out
+        const reach = 1 - Math.max(0, (c / cols - 0.02) / 0.58);
+        if (reach <= 0.03) continue;
+        for (let k = 0; k < thick; k++) {
           const r = Math.round(y0 + slant + k);
           if (r < 0 || r >= rows) continue;
-          const d = reach * (k === 1 ? 0.85 : 0.5);
-          if (hash(c, r, 601) > 0.52) put(c, r, d, "foam", k === 1 ? 3 : 1);
+          const core = k > 0 && k < thick - 1;
+          if (hash(c, r, 601) > (core ? 0.14 : 0.48))
+            put(c, r, core ? PCT : SEMI, reach * (core ? 0.9 : 0.45), "foam");
         }
       }
     }
-    // the desk edge, so the room has a floor to sit on
-    const deskY = Math.round(rows * 0.86);
-    for (let c = 0; c < cols; c++) if (hash(c, 1, 607) > 0.2) put(c, deskY, 0.52, "c", 3);
+
+    // the desk, running the full width
+    const deskY = Math.round(rows * 0.8);
+    for (let c = 0; c < cols; c++) {
+      put(c, deskY, EQ, 0.9, "c");
+      put(c, deskY + 1, EQ, 0.6, "c");
+      put(c, deskY + 2, DASH, 0.35, "c");
+      for (let r = deskY + 2; r < rows; r++) if (hash(c, r, 607) > 0.72) put(c, r, DOT, 0.22, "c");
+    }
+
+    // what is on the desk: a lamp throwing the light, and a glass beside it
+    blit(LAMP, Math.round(cols * 0.14), deskY - LAMP.h, "c");
+    blit(GLASS, Math.round(cols * 0.58), deskY - GLASS.h, "c");
   },
 };
 
