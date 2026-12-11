@@ -118,6 +118,7 @@ main {
   font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 16px;
+  font-weight: 700;
 }
 
 .links li { display: flex }
