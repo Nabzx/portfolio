@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { startEngine } from "@/lib/engine";
-import type { Palette, World } from "@/lib/worlds";
+import type { Palette } from "@/lib/worlds";
 
 /** The canvas, the grid and the grain. Nothing here is interactive. */
 export default function Stage() {
@@ -20,7 +20,7 @@ export default function Stage() {
       document.head.appendChild(meta);
     }
 
-    const onWorld = (_world: World, palette: Palette) => {
+    const onWorld = (palette: Palette) => {
       root.style.setProperty("--w-bg", palette.bg);
       root.style.setProperty("--w-ink", palette.ink);
       root.style.setProperty("--w-muted", palette.muted);
