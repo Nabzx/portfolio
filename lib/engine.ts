@@ -18,8 +18,6 @@ const STEP = 1000 / 30; // fixed 30fps: steadier, cheaper, and it reads as hand-
 
 type Theme = "light" | "dark";
 type Flyer = { spec: FlyerSpec; x: number; y: number; vy: number; t: number; pt: number; ang: number };
-type Mote = { x: number; y: number; vx: number; vy: number };
-type Streak = { x: number; y: number; vx: number; vy: number; life: number };
 type Comet = { t: number; ms: number; x0: number; y0: number; x1: number; y1: number; bow: number; trail: { x: number; y: number }[] };
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -53,10 +51,9 @@ export function startEngine(
   let starList: { x: number; y: number }[] = [];
 
   let flyers: Flyer[] = [];
-  let motes: Mote[] = [];
-  let streaks: Streak[] = [];
   let comet: Comet | null = null;
-  let clock = 0, streakAt = 2600, cometAt = 7000;
+  let satT = 0;
+  let clock = 0, cometAt = 7000;
 
   let px = -1e4, py = -1e4;
   let parX = 0, parY = 0;
@@ -121,12 +118,22 @@ export function startEngine(
       const g = c.getContext("2d");
       if (g) {
         g.scale(dpr, dpr);
-        layer.draw({ cols: gc, rows: gr, cw, ch: chh }, (col, row, glyph, alpha, s) => {
+        const put = (col: number, row: number, glyph: number, alpha: number, s: Slot) => {
           if (col < 0 || row < 0 || col >= gc || row >= gr) return;
           const m = maskAt(col - padC, row - padR);
           if (m <= 0.03) return;
           stamp(g, slotColor(p, s), clamp(glyph, 0, ALPHABET.length - 1), col, row, alpha * m);
-        });
+        };
+        const blit = (sp: Sprite, col: number, row: number, tint: Slot, glow: Slot, aScale = 1) => {
+          for (let r = 0; r < sp.h; r++)
+            for (let c = 0; c < sp.w; c++) {
+              const i = r * sp.w + c;
+              if (sp.g[i] < 0) continue;
+              const useSlot: Slot = sp.s[i] === 2 ? glow : sp.s[i] === 3 ? "c" : tint;
+              put(col + c, row + r, sp.g[i], sp.a[i] * aScale, useSlot);
+            }
+        };
+        layer.draw({ cols: gc, rows: gr, cw, ch: chh }, put, blit);
         g.globalAlpha = 1;
       }
       return c;
@@ -150,16 +157,6 @@ export function startEngine(
       pt: hash(spec.seed, 5, 11),
       ang: 0,
     }));
-    motes = [];
-    const am = WORLD.ambient;
-    for (let i = 0; i < am.count; i++) {
-      motes.push({
-        x: hash(i, 1, 900) * W,
-        y: hash(i, 2, 900) * H,
-        vx: am.vx * (0.6 + hash(i, 3, 900) * 0.8),
-        vy: am.vy * (0.6 + hash(i, 4, 900) * 0.8),
-      });
-    }
   }
 
   /* ──────────────────────────────── motion ─────────────────────────────── */
@@ -209,40 +206,6 @@ export function startEngine(
     }
   }
 
-  function stepMotes(dt: number) {
-    const am = WORLD.ambient;
-    const sec = dt / 1000;
-    for (let i = 0; i < motes.length; i++) {
-      const m = motes[i];
-      m.x += (m.vx + (hash(Math.floor(m.y), i, 31) - 0.5) * am.jitter * 20) * sec;
-      m.y += m.vy * sec;
-      if (m.x < -20) m.x = W + 20;
-      if (m.x > W + 20) m.x = -20;
-      if (m.y < -20) m.y = H + 20;
-      if (m.y > H + 20) m.y = -20;
-    }
-  }
-
-  function stepStreaks(dt: number) {
-    const spec = WORLD.streaks;
-    if (!spec) return;
-    if (clock > streakAt) {
-      const n = Math.floor(clock / 1000);
-      const fromLeft = hash(n, 1, 311) > 0.5;
-      streaks.push({
-        x: fromLeft ? -40 : W + 40,
-        y: hash(n, 2, 313) * H * 0.7,
-        vx: (fromLeft ? 1 : -1) * spec.speed * (0.7 + hash(n, 3, 317) * 0.6),
-        vy: spec.speed * 0.34 * (0.5 + hash(n, 4, 319) * 0.8),
-        life: 1,
-      });
-      streakAt = clock + spec.every * (0.55 + hash(n, 5, 323) * 0.9);
-    }
-    const sec = dt / 1000;
-    for (const st of streaks) { st.x += st.vx * sec; st.y += st.vy * sec; st.life -= sec * 1.5; }
-    streaks = streaks.filter((st) => st.life > 0 && st.x > -200 && st.x < W + 200 && st.y < H + 100);
-  }
-
   function stepComet(dt: number) {
     const spec = WORLD.comet;
     if (!spec) return;
@@ -273,7 +236,10 @@ export function startEngine(
 
   /* ─────────────────────────────── drawing ─────────────────────────────── */
 
-  function drawSprite(sp: Sprite, x: number, y: number, ang: number, flip: boolean, p: Palette, aScale: number, tint: Slot, glow: Slot) {
+  function drawSprite(
+    sp: Sprite, x: number, y: number, ang: number, flip: boolean,
+    p: Palette, aScale: number, tint: Slot, glow: Slot, maskFloor = 0,
+  ) {
     const cos = Math.cos(-ang), sin = Math.sin(-ang);
     const rad = Math.ceil(Math.hypot(sp.w, sp.h) / 2) + 2;
     const c0 = Math.round(x / cw), r0 = Math.round(y / chh);
@@ -292,7 +258,8 @@ export function startEngine(
         const i = sy * sp.w + sx;
         const gi = sp.g[i];
         if (gi < 0) continue;
-        const m = maskAt(cc, rr);
+        // a floor keeps the rocket legible if it ever grazes the clearing
+        const m = maskFloor + (1 - maskFloor) * maskAt(cc, rr);
         if (m <= 0.04) continue;
         const color = sp.s[i] === 2 ? slotColor(p, glow) : sp.s[i] === 3 ? p.c : slotColor(p, tint);
         stamp(ctx!, color, gi, cc, rr, sp.a[i] * m * aScale);
@@ -309,36 +276,40 @@ export function startEngine(
         : s.spin
           ? (f.t / 1000) * s.spin
           : (s.speed < 0 ? -1 : 1) * clamp(f.vy / 90, -1, 1) * (s.bank ?? 0.18);
-      drawSprite(frame, f.x, f.y, ang, !s.path && s.speed < 0 && !s.spin, p, s.alpha ?? 1, s.tint ?? "a", s.glowTint ?? "b");
+      drawSprite(frame, f.x, f.y, ang, !s.path && s.speed < 0 && !s.spin, p, s.alpha ?? 1, s.tint ?? "a", s.glowTint ?? "b", s.maskFloor ?? 0);
     }
   }
 
-  function drawMotes(p: Palette) {
-    const am = WORLD.ambient;
-    const color = slotColor(p, am.slot);
-    for (const m of motes) {
-      const c = Math.floor(m.x / cw), r = Math.floor(m.y / chh);
-      if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
-      const mm = maskAt(c, r);
-      if (mm <= 0.04) continue;
-      stamp(ctx!, color, am.glyph, c, r, 0.5 * mm);
+  /** In from the left, hold station over the planet, out right, then rest. */
+  function satelliteState() {
+    const sp = WORLD.satellite;
+    if (!sp) return null;
+    const total = sp.enterMs + sp.hoverMs + sp.exitMs + sp.restMs;
+    const t = satT % total;
+    const hx = sp.hoverX * W;
+    const hy = sp.hoverY * H;
+    const margin = 60 + (sp.frames[0].w * cw) / 2;
+    if (t < sp.enterMs) {
+      const u = smooth(t / sp.enterMs);
+      return { x: -margin + (hx + margin) * u, y: hy, alpha: Math.min(1, u * 4) };
     }
+    if (t < sp.enterMs + sp.hoverMs) {
+      const u = (t - sp.enterMs) / 1000;
+      return { x: hx, y: hy + Math.sin(u * sp.bobHz * Math.PI * 2) * sp.bob, alpha: 1 };
+    }
+    if (t < sp.enterMs + sp.hoverMs + sp.exitMs) {
+      const u = smooth((t - sp.enterMs - sp.hoverMs) / sp.exitMs);
+      return { x: hx + (W + margin - hx) * u, y: hy, alpha: Math.min(1, (1 - u) * 4) };
+    }
+    return null; // resting, off stage
   }
 
-  function drawStreaks(p: Palette) {
-    const spec = WORLD.streaks;
-    if (!spec) return;
-    const color = slotColor(p, spec.slot);
-    for (const st of streaks) {
-      for (let t = 0; t < spec.len; t++) {
-        const c = Math.floor((st.x - (st.vx / 60) * t * 0.5) / cw);
-        const r = Math.floor((st.y - (st.vy / 60) * t * 0.5) / chh);
-        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
-        const m = maskAt(c, r);
-        if (m <= 0.04) continue;
-        stamp(ctx!, color, t === 0 ? 11 : t < 3 ? 8 : t < 6 ? 5 : 0, c, r, (1 - t / spec.len) * Math.min(1, st.life * 1.6) * m);
-      }
-    }
+  function drawSatellite(p: Palette) {
+    const sp = WORLD.satellite;
+    const st = satelliteState();
+    if (!sp || !st) return;
+    const frame = sp.frames[Math.floor(satT / (1000 / sp.fps)) % sp.frames.length];
+    drawSprite(frame, st.x, st.y, 0, false, p, st.alpha, sp.tint, sp.glow, 0);
   }
 
   function drawComet(p: Palette) {
@@ -362,7 +333,7 @@ export function startEngine(
       }
     }
     const head = comet.trail[n - 1];
-    if (head) drawSprite(COMET, head.x, head.y, 0, false, p, 1, spec.slot, spec.slot);
+    if (head) drawSprite(COMET, head.x, head.y, 0, false, p, 1, spec.slot, spec.slot, 0);
   }
 
   /** Faint lines joining the stars nearest the cursor. */
@@ -417,9 +388,8 @@ export function startEngine(
     if (dt > 0) {
       clock += dt;
       stepFlyers(dt);
-      stepMotes(dt);
-      stepStreaks(dt);
       stepComet(dt);
+      satT += dt;
       // the parallax eases toward the cursor, and back to centre when it leaves
       const tx = px < -1000 ? 0 : -(px / W - 0.5) * 2;
       const ty = py < -1000 ? 0 : -(py / H - 0.5) * 2;
@@ -450,9 +420,8 @@ export function startEngine(
     }
 
     drawConstellations(p);
-    drawMotes(p);
-    drawStreaks(p);
     drawComet(p);
+    drawSatellite(p);
     drawFlyers(p);
 
     g.globalAlpha = 1;

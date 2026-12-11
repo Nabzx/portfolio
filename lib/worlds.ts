@@ -39,21 +39,26 @@ export type FlyerSpec = {
   glowTint?: Slot;           // colour of the `o`/`O` cells
   seed: number;
   band?: [number, number];
+  /** 0 = the text clearing can erase it; 0.5 = it only ever half-fades. */
+  maskFloor?: number;
   path?: Path;               // follow a curve instead of a straight line
   pathMs?: number;           // how long one pass takes
 };
 
-export type AmbientSpec = {
-  count: number; vx: number; vy: number;
-  jitter: number; trail: number; slot: Slot; glyph: number;
+/** In from the left, hold station over the planet, out again, then a long rest. */
+export type SatelliteSpec = {
+  frames: Sprite[]; fps: number;
+  hoverX: number; hoverY: number;   // station, as fractions
+  enterMs: number; hoverMs: number; exitMs: number; restMs: number;
+  bob: number; bobHz: number;
+  tint: Slot; glow: Slot;
 };
-
-export type StreakSpec = { every: number; speed: number; slot: Slot; len: number };
 export type CometSpec = { every: number; ms: number; tail: number; slot: Slot; tailSlot: Slot };
 
 export type FieldCtx = { cols: number; rows: number; cw: number; ch: number };
 export type Put = (col: number, row: number, glyph: number, alpha: number, slot: Slot) => void;
-export type FieldFn = (f: FieldCtx, put: Put) => void;
+export type Blit = (sp: Sprite, col: number, row: number, tint: Slot, glow: Slot, aScale?: number) => void;
+export type FieldFn = (f: FieldCtx, put: Put, blit: Blit) => void;
 
 export type World = {
   id: string;
@@ -63,8 +68,7 @@ export type World = {
   /** Bright stars, in cells — used for the constellation lines. */
   stars: (cols: number, rows: number) => { c: number; r: number }[];
   flyers: FlyerSpec[];
-  ambient: AmbientSpec;
-  streaks?: StreakSpec;
+  satellite?: SatelliteSpec;
   comet?: CometSpec;
 };
 
@@ -89,7 +93,7 @@ const DOT = 0, COMMA = 1, COLON = 2, TILDE = 3, SEMI = 4, PLUS = 5,
 const planet: FieldFn = ({ cols, rows, cw, ch }, put) => {
   const cx = cols * 0.8 * cw;
   const cy = rows * 1.02 * ch;
-  const R = rows * 0.56 * ch;
+  const R = rows * 0.48 * ch;
   const tilt = -0.22;
   const cos = Math.cos(tilt), sin = Math.sin(tilt);
   for (let r = 0; r < rows; r++) {
@@ -124,8 +128,8 @@ const planet: FieldFn = ({ cols, rows, cw, ch }, put) => {
 
 /** A barred spiral, far enough away to be a smudge with structure. */
 const galaxy: FieldFn = ({ cols, rows }, put) => {
-  const gx = cols * 0.17, gy = rows * 0.2;
-  const R = Math.min(cols, rows) * 0.26;
+  const gx = cols * 0.13, gy = rows * 0.17;
+  const R = Math.min(cols, rows) * 0.2;
   const rot = -0.5;
   const cos = Math.cos(rot), sin = Math.sin(rot);
   for (let r = 0; r < rows; r++) {
@@ -200,10 +204,10 @@ const deepField: World = {
     // far: the gas, the galaxy, the planet and the faintest dust
     {
       depth: 3,
-      draw: (f, put) => {
-        nebula(f, put);
-        galaxy(f, put);
-        planet(f, put);
+      draw: (f, put, blit) => {
+        nebula(f, put, blit);
+        galaxy(f, put, blit);
+        planet(f, put, blit);
         for (let r = 0; r < f.rows; r++)
           for (let c = 0; c < f.cols; c++)
             if (hash(c, r, 101) > DUST && hash(c, r, 101) <= FAINT) put(c, r, DOT, 0.3, "c");
@@ -220,10 +224,10 @@ const deepField: World = {
           }
       },
     },
-    // near: the stars that actually read as stars
+    // near: the stars that read as stars, and the three parked rocks
     {
       depth: 20,
-      draw: ({ cols, rows }, put) => {
+      draw: ({ cols, rows }, put, blit) => {
         for (let r = 0; r < rows; r++)
           for (let c = 0; c < cols; c++) {
             const h = hash(c, r, 101);
@@ -231,6 +235,10 @@ const deepField: World = {
             else if (h > PINK) put(c, r, STAR, 0.95, "b");
             else if (h > MID) put(c, r, PLUS, 0.72, "a");
           }
+        // parked high and left, where neither the rocket nor the links reach
+        blit(ROCK_L, Math.round(cols * 0.3), Math.round(rows * 0.24), "b", "b", 1);
+        blit(ROCK_M, Math.round(cols * 0.45), Math.round(rows * 0.1), "d", "d", 0.8);
+        blit(ROCK_S, Math.round(cols * 0.17), Math.round(rows * 0.44), "c", "c", 0.6);
       },
     },
   ],
@@ -241,27 +249,31 @@ const deepField: World = {
     return out;
   },
   flyers: [
-    // the rocket, arcing from bottom left to top right
+    /* The rocket runs low across the bottom, then sweeps up the right-hand
+       side — it never passes near the links, so it never has to fade. */
     {
       frames: ROCKET_FRAMES, fps: 10, x: 0, y: 0, speed: 1, seed: 3,
-      tint: "b", glowTint: "a", bank: 0,
-      pathMs: 27_000,
-      path: (t) => ({
-        x: -0.08 + 1.16 * t + 0.05 * Math.sin(t * Math.PI * 2),
-        y: 0.9 - 0.74 * Math.pow(t, 1.7) + 0.06 * Math.sin(t * Math.PI * 2),
-      }),
+      tint: "b", glowTint: "a", bank: 0, maskFloor: 0.55,
+      pathMs: 24_000,
+      path: (t) => {
+        const climb = (() => {
+          const u = Math.min(1, Math.max(0, (t - 0.55) / 0.45));
+          return u * u * (3 - 2 * u);
+        })();
+        return {
+          x: -0.1 + 1.2 * t,
+          y: 0.84 - 0.7 * climb + 0.05 * Math.sin(t * Math.PI * 2),
+        };
+      },
     },
-
-    // a satellite tracking the other way
-    { frames: SAT_FRAMES, fps: 3, x: 0.9, y: 0.16, speed: -13, spin: 0, alpha: 0.9, tint: "c", drift: 3, seed: 71, band: [0.1, 0.26] },
-
-    // three rocks only: one near and pink, one mid and violet, one far and cold
-    { frames: [ROCK_L], x: 0.68, y: 0.7, speed: -15, spin: 0.19, alpha: 1, tint: "b", drift: 5, seed: 31, band: [0.58, 0.88] },
-    { frames: [ROCK_M], x: 0.3, y: 0.24, speed: -10, spin: -0.27, alpha: 0.72, tint: "d", drift: 4, seed: 43, band: [0.12, 0.34] },
-    { frames: [ROCK_S], x: 0.5, y: 0.52, speed: -6, spin: 0.44, alpha: 0.46, tint: "c", drift: 3, seed: 59, band: [0.44, 0.62] },
   ],
-  ambient: { count: 30, vx: -5, vy: 1, jitter: 0.2, trail: 0, slot: "c", glyph: DOT },
-  streaks: { every: 5200, speed: 900, slot: "a", len: 9 },
+  satellite: {
+    frames: SAT_FRAMES, fps: 3,
+    hoverX: 0.74, hoverY: 0.52,
+    enterMs: 9_000, hoverMs: 11_000, exitMs: 7_000, restMs: 16_000,
+    bob: 26, bobHz: 0.26,
+    tint: "c", glow: "a",
+  },
   comet: { every: 23_000, ms: 9_000, tail: 46, slot: "a", tailSlot: "b" },
 };
 
