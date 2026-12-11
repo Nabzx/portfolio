@@ -10,7 +10,7 @@
  * paper, multiply instead of lighter.
  */
 
-import { COMET, ROCKET_FRAMES, ROCK_L, ROCK_M, ROCK_S, SAT_FRAMES, type Sprite } from "./sprites";
+import { COMET, ROCKET_FRAMES, type Sprite } from "./sprites";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -45,14 +45,6 @@ export type FlyerSpec = {
   pathMs?: number;           // how long one pass takes
 };
 
-/** In from the left, hold station over the planet, out again, then a long rest. */
-export type SatelliteSpec = {
-  frames: Sprite[]; fps: number;
-  hoverX: number; hoverY: number;   // station, as fractions
-  enterMs: number; hoverMs: number; exitMs: number; restMs: number;
-  bob: number; bobHz: number;
-  tint: Slot; glow: Slot;
-};
 export type CometSpec = { every: number; ms: number; tail: number; slot: Slot; tailSlot: Slot };
 
 export type FieldCtx = { cols: number; rows: number; cw: number; ch: number };
@@ -68,7 +60,6 @@ export type World = {
   /** Bright stars, in cells — used for the constellation lines. */
   stars: (cols: number, rows: number) => { c: number; r: number }[];
   flyers: FlyerSpec[];
-  satellite?: SatelliteSpec;
   comet?: CometSpec;
 };
 
@@ -128,8 +119,8 @@ const planet: FieldFn = ({ cols, rows, cw, ch }, put) => {
 
 /** A barred spiral, far enough away to be a smudge with structure. */
 const galaxy: FieldFn = ({ cols, rows }, put) => {
-  const gx = cols * 0.13, gy = rows * 0.17;
-  const R = Math.min(cols, rows) * 0.2;
+  const gx = cols * 0.16, gy = rows * 0.19;
+  const R = Math.min(cols, rows) * 0.26;
   const rot = -0.5;
   const cos = Math.cos(rot), sin = Math.sin(rot);
   for (let r = 0; r < rows; r++) {
@@ -153,11 +144,15 @@ const galaxy: FieldFn = ({ cols, rows }, put) => {
   }
 };
 
-/** What is left of the nebula: one violet bank, low and right. */
+/** Faint banks of gas and dust, spread across the whole field. */
 const nebula: FieldFn = ({ cols, rows }, put) => {
   const clouds = [
     { x: 0.84, y: 0.78, rx: 0.26, ry: 0.22, k: 4 },
     { x: 0.72, y: 0.92, rx: 0.19, ry: 0.15, k: 5 },
+    { x: 0.1, y: 0.62, rx: 0.24, ry: 0.3, k: 6 },
+    { x: 0.42, y: 0.88, rx: 0.3, ry: 0.18, k: 7 },
+    { x: 0.6, y: 0.1, rx: 0.3, ry: 0.2, k: 8 },
+    { x: 0.95, y: 0.34, rx: 0.2, ry: 0.26, k: 9 },
   ];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -169,14 +164,47 @@ const nebula: FieldFn = ({ cols, rows }, put) => {
         if (d < 1) v = Math.max(v, (1 - d) * (0.65 + hash(c >> 2, r >> 2, cl.k) * 0.6));
       }
       if (v < 0.06) continue;
-      if (hash(c, r, 71) > 0.3 + v * 0.5) continue;
+      if (hash(c, r, 71) > 0.22 + v * 0.46) continue;
       const g = v > 0.62 ? SEMI : v > 0.42 ? COLON : v > 0.22 ? COMMA : DOT;
-      put(c, r, g, Math.min(0.5, 0.12 + v * 0.46), "d");
+      put(c, r, g, Math.min(0.42, 0.1 + v * 0.4), "d");
     }
   }
 };
 
-const BRIGHT = 0.9986, PINK = 0.9972, MID = 0.9955, FAINT = 0.986, DUST = 0.94;
+const BRIGHT = 0.9972, PINK = 0.9948, MID = 0.989, FAINT = 0.966, DUST = 0.862;
+
+/** Waypoints of the rocket's circuit, in screen fractions. */
+const FLIGHT: [number, number][] = [
+  [-0.14, 0.5],   // in from the middle left
+  [0.16, 0.45],
+  [0.5, 0.31],    // over the links
+  [0.86, 0.36],
+  [1.18, 0.44],   // away to the right
+  [1.32, 0.58],
+  [0.86, 0.69],   // back in from the right, lower
+  [0.5, 0.73],    // under the links
+  [0.3, 0.68],
+  [0.22, 0.57],   // around their left end
+  [0.26, 0.44],
+  [0.42, 0.32],   // up over the top
+  [0.72, 0.3],
+  [1.06, 0.37],
+  [1.32, 0.3],    // and away again
+  [1.5, -0.3],    // off-stage, back round to the start
+  [-0.5, -0.3],
+];
+
+/** Catmull-Rom through a closed ring of points. */
+function spline(pts: [number, number][], t: number): { x: number; y: number } {
+  const n = pts.length;
+  const f = ((t % 1) + 1) % 1 * n;
+  const i = Math.floor(f) % n;
+  const u = f - Math.floor(f);
+  const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+  const q = (a: number, b: number, c: number, d: number) =>
+    0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  return { x: q(p0[0], p1[0], p2[0], p3[0]), y: q(p0[1], p1[1], p2[1], p3[1]) };
+}
 
 const deepField: World = {
   id: "deep-field",
@@ -187,8 +215,8 @@ const deepField: World = {
     c: "#7b93d6",
     d: "#b24ddb",
     grid: "rgba(150,180,255,0.055)",
-    muted: "#93a3c8",
-    ink: "#eef2fb",
+    muted: "#d7ad5a",
+    ink: "#ffdf96",
   },
   light: {
     bg: "#eef1f6",
@@ -197,8 +225,8 @@ const deepField: World = {
     c: "#6d7d9e",
     d: "#8d3f9e",
     grid: "rgba(50,85,164,0.10)",
-    muted: "#5c6675",
-    ink: "#10192b",
+    muted: "#7d5d14",
+    ink: "#4a3608",
   },
   layers: [
     // far: the gas, the galaxy, the planet and the faintest dust
@@ -227,7 +255,7 @@ const deepField: World = {
     // near: the stars that read as stars, and the three parked rocks
     {
       depth: 20,
-      draw: ({ cols, rows }, put, blit) => {
+      draw: ({ cols, rows }, put) => {
         for (let r = 0; r < rows; r++)
           for (let c = 0; c < cols; c++) {
             const h = hash(c, r, 101);
@@ -235,10 +263,6 @@ const deepField: World = {
             else if (h > PINK) put(c, r, STAR, 0.95, "b");
             else if (h > MID) put(c, r, PLUS, 0.72, "a");
           }
-        // parked high and left, where neither the rocket nor the links reach
-        blit(ROCK_L, Math.round(cols * 0.3), Math.round(rows * 0.24), "b", "b", 1);
-        blit(ROCK_M, Math.round(cols * 0.45), Math.round(rows * 0.1), "d", "d", 0.8);
-        blit(ROCK_S, Math.round(cols * 0.17), Math.round(rows * 0.44), "c", "c", 0.6);
       },
     },
   ],
@@ -249,31 +273,18 @@ const deepField: World = {
     return out;
   },
   flyers: [
-    /* The rocket runs low across the bottom, then sweeps up the right-hand
-       side — it never passes near the links, so it never has to fade. */
+    /* Two passes, flown as one closed loop:
+         in from the middle left, up over the links, out to the right;
+         back in from the right, under the links, around their left end,
+         up over the top and away right again.
+       The return leg between loops is routed off-screen above the frame. */
     {
       frames: ROCKET_FRAMES, fps: 10, x: 0, y: 0, speed: 1, seed: 3,
-      tint: "b", glowTint: "a", bank: 0, maskFloor: 0.55,
-      pathMs: 24_000,
-      path: (t) => {
-        const climb = (() => {
-          const u = Math.min(1, Math.max(0, (t - 0.55) / 0.45));
-          return u * u * (3 - 2 * u);
-        })();
-        return {
-          x: -0.1 + 1.2 * t,
-          y: 0.84 - 0.7 * climb + 0.05 * Math.sin(t * Math.PI * 2),
-        };
-      },
+      tint: "b", glowTint: "a", bank: 0, maskFloor: 0.78,
+      pathMs: 38_000,
+      path: (t) => spline(FLIGHT, t),
     },
   ],
-  satellite: {
-    frames: SAT_FRAMES, fps: 3,
-    hoverX: 0.74, hoverY: 0.52,
-    enterMs: 9_000, hoverMs: 11_000, exitMs: 7_000, restMs: 16_000,
-    bob: 26, bobHz: 0.26,
-    tint: "c", glow: "a",
-  },
   comet: { every: 23_000, ms: 9_000, tail: 46, slot: "a", tailSlot: "b" },
 };
 

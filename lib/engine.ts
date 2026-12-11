@@ -52,7 +52,6 @@ export function startEngine(
 
   let flyers: Flyer[] = [];
   let comet: Comet | null = null;
-  let satT = 0;
   let clock = 0, cometAt = 7000;
 
   let px = -1e4, py = -1e4;
@@ -71,7 +70,7 @@ export function startEngine(
       const dx = Math.max(Math.abs(x - (r.x + r.w / 2)) - r.w / 2, 0);
       const dy = Math.max(Math.abs(y - (r.y + r.h / 2)) - r.h / 2, 0);
       const d = Math.sqrt(dx * dx + dy * dy);
-      const v = d <= 20 ? 0 : d >= 104 ? 1 : smooth((d - 20) / 84);
+      const v = d <= 14 ? 0 : d >= 64 ? 1 : smooth((d - 14) / 50);
       if (v < m) m = v;
     }
     return m;
@@ -280,38 +279,6 @@ export function startEngine(
     }
   }
 
-  /** In from the left, hold station over the planet, out right, then rest. */
-  function satelliteState() {
-    const sp = WORLD.satellite;
-    if (!sp) return null;
-    const total = sp.enterMs + sp.hoverMs + sp.exitMs + sp.restMs;
-    const t = satT % total;
-    const hx = sp.hoverX * W;
-    const hy = sp.hoverY * H;
-    const margin = 60 + (sp.frames[0].w * cw) / 2;
-    if (t < sp.enterMs) {
-      const u = smooth(t / sp.enterMs);
-      return { x: -margin + (hx + margin) * u, y: hy, alpha: Math.min(1, u * 4) };
-    }
-    if (t < sp.enterMs + sp.hoverMs) {
-      const u = (t - sp.enterMs) / 1000;
-      return { x: hx, y: hy + Math.sin(u * sp.bobHz * Math.PI * 2) * sp.bob, alpha: 1 };
-    }
-    if (t < sp.enterMs + sp.hoverMs + sp.exitMs) {
-      const u = smooth((t - sp.enterMs - sp.hoverMs) / sp.exitMs);
-      return { x: hx + (W + margin - hx) * u, y: hy, alpha: Math.min(1, (1 - u) * 4) };
-    }
-    return null; // resting, off stage
-  }
-
-  function drawSatellite(p: Palette) {
-    const sp = WORLD.satellite;
-    const st = satelliteState();
-    if (!sp || !st) return;
-    const frame = sp.frames[Math.floor(satT / (1000 / sp.fps)) % sp.frames.length];
-    drawSprite(frame, st.x, st.y, 0, false, p, st.alpha, sp.tint, sp.glow, 0);
-  }
-
   function drawComet(p: Palette) {
     const spec = WORLD.comet;
     if (!spec || !comet) return;
@@ -389,7 +356,6 @@ export function startEngine(
       clock += dt;
       stepFlyers(dt);
       stepComet(dt);
-      satT += dt;
       // the parallax eases toward the cursor, and back to centre when it leaves
       const tx = px < -1000 ? 0 : -(px / W - 0.5) * 2;
       const ty = py < -1000 ? 0 : -(py / H - 0.5) * 2;
@@ -421,7 +387,6 @@ export function startEngine(
 
     drawConstellations(p);
     drawComet(p);
-    drawSatellite(p);
     drawFlyers(p);
 
     g.globalAlpha = 1;

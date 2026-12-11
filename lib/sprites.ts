@@ -102,48 +102,5 @@ export const ROCKET_FRAMES = [ROCKET_A, ROCKET_B, ROCKET_C, ROCKET_B];
 
 /* ──────────────────────────────── the rocks ───────────────────────────── */
 
-/**
- * Three rocks. Lopsided outlines, mottled faces and a few cratered pits, so
- * they read as stone rather than as a filled shape.
- */
-export const ROCK_L = sprite([
-  "....=####=....",
-  "..=##%##%##=..",
-  ".=##:::#%###=.",
-  "=###::##%####=",
-  "=##%%###::###=",
-  "=####%##::##%=",
-  ".=##%####%##=.",
-  "..=##%###%#=..",
-  "...=##%##=....",
-  ".....====.....",
-]);
-
-export const ROCK_M = sprite([
-  "..=###=..",
-  ".=#%##%#=",
-  "=##::###=",
-  "=#%::##%=",
-  "=###%###=",
-  ".=##%##=.",
-  "..=###=..",
-]);
-
-export const ROCK_S = sprite([
-  ".=###=.",
-  "=#%:##=",
-  "=##::#=",
-  "=#%###=",
-  ".=###=.",
-]);
-
-/* ───────────────────────────── the satellite ──────────────────────────── */
-
-/** A small satellite: body between two solar panels, with a blinking beacon. */
-export const SAT_A = sprite(["==.#.==", "==#O#==", "==.#.=="]);
-export const SAT_B = sprite(["==.#.==", "==#o#==", "==.#.=="]);
-export const SAT_C = sprite(["==.#.==", "==#@#==", "==.#.=="]);
-export const SAT_FRAMES = [SAT_A, SAT_B, SAT_C, SAT_B];
-
 /** The comet nucleus. Its tail is drawn by the engine. */
 export const COMET = sprite(["=#=", "#@#", "=#="]);
