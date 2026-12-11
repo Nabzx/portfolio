@@ -1,49 +1,176 @@
+/* The DOM half of the site: a grid, a grain, and five words.
+   Everything else is one canvas underneath. */
+
+@property --w-ink   { syntax: "<color>"; inherits: true; initial-value: #eef1f8 }
+@property --w-muted { syntax: "<color>"; inherits: true; initial-value: #8b93b5 }
+@property --w-grid  { syntax: "<color>"; inherits: true; initial-value: rgba(150,170,255,0.05) }
+@property --w-bg    { syntax: "<color>"; inherits: true; initial-value: #04060e }
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --w-ink: #eef1f8;
+  --w-muted: #8b93b5;
+  --w-grid: rgba(150, 170, 255, 0.05);
+  --w-bg: #04060e;
+  --cell-w: 8px;
+  --cell-h: 12px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* The tide takes 2.5s to cross, so the type changes colour over the same
+   span — the eye reads it as part of the same wave. */
+html[data-ready] {
+  transition: --w-ink 2.5s linear, --w-muted 2.5s linear, --w-grid 2.5s linear, --w-bg 2.5s linear;
 }
 
-html {
-  height: 100%;
-}
+* { box-sizing: border-box }
 
-html,
-body {
-  max-width: 100vw;
-  overflow-x: hidden;
-}
+html, body { margin: 0; padding: 0 }
 
 body {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100dvh;
+  background: var(--w-bg);
+  color: var(--w-ink);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
 }
 
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
+::selection { background: color-mix(in srgb, var(--w-ink) 28%, transparent); color: var(--w-ink) }
+
+a { color: inherit; text-decoration: none }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0 }
+:focus { outline: none }
+:focus-visible { outline: 1px solid var(--w-ink); outline-offset: 3px; border-radius: 2px }
+
+.sr {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+/* ── layers ─────────────────────────────────────────────────────────────── */
+
+.stage, .grid, .grain {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
+.stage {
+  display: block;
+  z-index: 0;
+  /* the engine reads this stack back out to build its glyph atlas */
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.grid {
+  z-index: 1;
+  background-image:
+    linear-gradient(to right, var(--w-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--w-grid) 1px, transparent 1px);
+  background-size: var(--cell-w) var(--cell-h);
+}
+
+@media (min-resolution: 2x) {
+  .grid {
+    background-image:
+      linear-gradient(to right, var(--w-grid) 0.5px, transparent 0.5px),
+      linear-gradient(to bottom, var(--w-grid) 0.5px, transparent 0.5px);
   }
+}
+
+.grain {
+  z-index: 2;
+  opacity: 0.055;
+  background-size: 220px 220px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' seed='13' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.95 0 0 0 0 0.93 0 0 0 0 0.9 1.8 0 0 0 -0.75'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: light) {
+  .grain { opacity: 0.085 }
+}
+
+/* ── the five words ─────────────────────────────────────────────────────── */
+
+main {
+  position: relative;
+  z-index: 3;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 16px;
+}
+
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 0 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.links li { display: flex }
+
+.link {
+  display: inline-block;
+  min-width: 24px;
+  padding: 6px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--w-muted);
+  text-decoration: underline transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 0.14s ease-out, text-decoration-color 0.14s ease-out;
+  animation: rise 0.7s var(--ease) both;
+  animation-delay: calc(var(--i) * 80ms + 120ms);
+}
+
+.link:hover, .link:focus-visible {
+  color: var(--w-ink);
+  text-decoration-color: currentColor;
+}
+
+/* "email" becomes "copied" without moving a pixel: both labels share one cell */
+.swap { display: inline-grid; justify-items: center }
+.swap > span { grid-area: 1 / 1; transition: opacity 0.2s var(--ease) }
+.swap-b { opacity: 0 }
+.link[data-copied] { color: var(--w-ink); text-decoration-color: transparent }
+.link[data-copied] .swap-a { opacity: 0 }
+.link[data-copied] .swap-b { opacity: 1 }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px) }
+  to   { opacity: 1; transform: none }
+}
+
+@media (max-width: 639.98px) {
+  :root { --cell-w: 7px; --cell-h: 10px }
+}
+@media (max-width: 439.98px) {
+  .links { gap: 0 2px }
+  .link { padding: 9px 6px }
+}
+@media (max-width: 389.98px) {
+  .links { flex-wrap: wrap }
+  .links li:nth-child(-n + 3) { order: 1 }
+  .links::after { content: ""; flex-basis: 100%; order: 2; height: 0 }
+  .links li:nth-child(n + 4) { order: 3 }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ready] { transition: none }
+  .link { animation: none }
+  .swap > span { transition: none }
 }
