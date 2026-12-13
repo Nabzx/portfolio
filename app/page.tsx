@@ -7,14 +7,16 @@ export default function Home() {
     <>
       <Stage />
       <main>
-        {/* the only words on the page; the name is here for crawlers and screen readers */}
-        <h1 className="sr">{NAME}</h1>
+        {/* the only words on the page */}
+        <h1 className="name" data-avoid style={{ "--i": 0 } as React.CSSProperties}>
+          {NAME}
+        </h1>
         <nav aria-label="elsewhere">
           <ul className="links" data-avoid>
             {LINKS.map((link, i) =>
               link.id === "email" ? (
                 <li key={link.id}>
-                  <EmailLink index={i} />
+                  <EmailLink index={i + 1} />
                 </li>
               ) : (
                 <li key={link.id}>
@@ -23,7 +25,7 @@ export default function Home() {
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ "--i": i } as React.CSSProperties}
+                    style={{ "--i": i + 1 } as React.CSSProperties}
                   >
                     {link.label}
                   </a>

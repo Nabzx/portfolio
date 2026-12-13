@@ -5,12 +5,14 @@
 @property --w-muted { syntax: "<color>"; inherits: true; initial-value: #8b93b5 }
 @property --w-grid  { syntax: "<color>"; inherits: true; initial-value: rgba(150,170,255,0.05) }
 @property --w-bg    { syntax: "<color>"; inherits: true; initial-value: #04060e }
+@property --w-name  { syntax: "<color>"; inherits: true; initial-value: #f4f0e6 }
 
 :root {
   --w-ink: #eef1f8;
   --w-muted: #8b93b5;
   --w-grid: rgba(150, 170, 255, 0.05);
   --w-bg: #04060e;
+  --w-name: #f4f0e6;
   --cell-w: 8px;
   --cell-h: 12px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -19,7 +21,7 @@
 /* The tide takes 2.5s to cross, so the type changes colour over the same
    span — the eye reads it as part of the same wave. */
 html[data-ready] {
-  transition: --w-ink 2.5s linear, --w-muted 2.5s linear, --w-grid 2.5s linear, --w-bg 2.5s linear;
+  transition: --w-ink 2.5s linear, --w-muted 2.5s linear, --w-grid 2.5s linear, --w-bg 2.5s linear, --w-name 2.5s linear;
 }
 
 * { box-sizing: border-box }
@@ -103,9 +105,23 @@ main {
   z-index: 3;
   min-height: 100dvh;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   padding: 40px 16px;
+}
+
+.name {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--w-name);
+  text-align: center;
+  animation: rise 0.7s var(--ease) both;
+  animation-delay: calc(var(--i) * 80ms + 120ms);
 }
 
 .links {
@@ -158,6 +174,7 @@ main {
 
 @media (max-width: 639.98px) {
   :root { --cell-w: 7px; --cell-h: 10px }
+  .name { font-size: 23px }
 }
 @media (max-width: 439.98px) {
   .links { gap: 0 2px }
@@ -172,6 +189,6 @@ main {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-ready] { transition: none }
-  .link { animation: none }
+  .link, .name { animation: none }
   .swap > span { transition: none }
 }

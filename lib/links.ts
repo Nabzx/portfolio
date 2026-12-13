@@ -1,21 +1,23 @@
 /**
  * The only words on the site.
  *
- * ── EDIT THIS ──────────────────────────────────────────────────────────────
- * HANDLE is a guess from your email. Set it to your real username and the
- * github / instagram / x links all follow. LinkedIn uses its own slug.
+ * github / instagram / email are confirmed. linkedin and x are still guesses —
+ * see the note by each.
  */
-export const HANDLE = "nabilshahx";
-export const LINKEDIN_SLUG = "nabilshahx";
-export const EMAIL = "nabilshahx@gmail.com";
 export const NAME = "nabil shah";
+export const EMAIL = "nabilshahx@gmail.com";
+
+const GITHUB = "Nabzx";
+const INSTAGRAM = "n.a6z";
+const X = "Nabzx"; // ← guess, matching the github handle
+const LINKEDIN = "nabil-shah"; // ← guess; LinkedIn slugs aren't derivable
 
 export type Link = { id: string; label: string; href: string };
 
 export const LINKS: Link[] = [
-  { id: "github", label: "github", href: `https://github.com/${HANDLE}` },
-  { id: "linkedin", label: "linkedin", href: `https://www.linkedin.com/in/${LINKEDIN_SLUG}/` },
-  { id: "instagram", label: "instagram", href: `https://instagram.com/${HANDLE}` },
-  { id: "x", label: "x", href: `https://x.com/${HANDLE}` },
+  { id: "github", label: "github", href: `https://github.com/${GITHUB}` },
+  { id: "linkedin", label: "linkedin", href: `https://www.linkedin.com/in/${LINKEDIN}/` },
+  { id: "instagram", label: "instagram", href: `https://instagram.com/${INSTAGRAM}` },
+  { id: "x", label: "x", href: `https://x.com/${X}` },
   { id: "email", label: "email", href: `mailto:${EMAIL}` },
 ];

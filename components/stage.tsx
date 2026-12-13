@@ -25,6 +25,7 @@ export default function Stage() {
       root.style.setProperty("--w-ink", palette.ink);
       root.style.setProperty("--w-muted", palette.muted);
       root.style.setProperty("--w-grid", palette.grid);
+      root.style.setProperty("--w-name", palette.a);
       if (meta) meta.content = palette.bg;
       // only transition after the first paint, so the page doesn't fade in from a default
       requestAnimationFrame(() => root.setAttribute("data-ready", ""));
