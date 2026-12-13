@@ -174,7 +174,7 @@ export function startEngine(
               put(col + c2, row + r, sp.g[i], sp.a[i] * aScale, useSlot);
             }
         };
-        layer.draw({ cols: gc, rows: gr, cw: lcw, ch: lch }, put, blit);
+        layer.draw({ cols: gc, rows: gr, cw: lcw, ch: lch, dark: theme === "dark" }, put, blit);
         g.globalAlpha = 1;
       }
       return c;

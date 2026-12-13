@@ -11,7 +11,7 @@
  */
 
 import { COMET, type Sprite } from "./sprites";
-import { shadeAt, type Prim } from "./figures";
+import { ANGEL, sampleAngel } from "./angel-data";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -51,7 +51,7 @@ export type StreakSpec = { every: number; speed: number; slot: Slot; len: number
 
 export type CometSpec = { every: number; ms: number; tail: number; slot: Slot; tailSlot: Slot };
 
-export type FieldCtx = { cols: number; rows: number; cw: number; ch: number };
+export type FieldCtx = { cols: number; rows: number; cw: number; ch: number; dark: boolean };
 export type Put = (col: number, row: number, glyph: number, alpha: number, slot: Slot) => void;
 export type Blit = (sp: Sprite, col: number, row: number, tint: Slot, glow: Slot, aScale?: number) => void;
 export type FieldFn = (f: FieldCtx, put: Put, blit: Blit) => void;
@@ -274,109 +274,86 @@ const deepField: World = {
   comet: { every: 23_000, ms: 9_000, tail: 46, slot: "a", tailSlot: "b" },
 };
 
-/* ─────────────────────────── 2. the fresco ──────────────────────────────
-   Two figures reaching for one another across the frame, fingers not quite
-   meeting — the oldest gesture in Western painting, and long out of any
-   copyright. Modelled from lit primitives rather than drawn as sprites, so
-   the limbs are round and the light does the work.                         */
+/* ──────────────────────── 2. the fallen angel ───────────────────────────
+   Cabanel's "The Fallen Angel" (1847), sampled from the public-domain scan
+   and rendered through the glyph ramp. Modelled primitives were never going
+   to carry a face; real luminance does.
 
-/** Reclining on the left, propped on one arm, the other extended right. */
-/*
- * Cropped right in to the two hands. A whole figure cannot survive this grid —
- * a head would be six characters across — but a hand at this scale has room
- * for actual fingers, and the hands are the part everybody knows anyway.
+   In dark the bright paint glows against the ground. In light the mapping
+   inverts, so the dark paint becomes ink on cream and it reads as a plate.  */
+
+/* Crop toward the figure: the far right of the canvas is open sky, which
+   blows out and fights the text. */
+const CROP = { u0: 0.05, v0: 0.08, u1: 0.68, v1: 0.8 };
+const PAINTING_ASPECT = (ANGEL.w * (CROP.u1 - CROP.u0)) / (ANGEL.h * (CROP.v1 - CROP.v0));
+
+/**
+ * Reinhard-style tone map: compress the highlights so the sky stops blowing
+ * out, lift the shadows so the figure keeps its modelling, then sit the whole
+ * thing back so the links stay the brightest thing on the page.
  */
-
-/** The reaching hand, in from the lower left. */
-const ADAM: Prim[] = [
-  { k: "cap", x1: -0.02, y1: 0.85, r1: 0.05, x2: 0.215, y2: 0.705, r2: 0.04 },   // forearm
-  { k: "ell", x: 0.295, y: 0.662, rx: 0.072, ry: 0.05, rot: -0.42 },              // back of the hand
-  { k: "cap", x1: 0.3, y1: 0.642, r1: 0.019, x2: 0.452, y2: 0.572, r2: 0.0105 },  // index finger
-  { k: "cap", x1: 0.3, y1: 0.682, r1: 0.017, x2: 0.4, y2: 0.647, r2: 0.012 },     // middle, folded
-  { k: "cap", x1: 0.296, y1: 0.704, r1: 0.016, x2: 0.382, y2: 0.677, r2: 0.011 }, // ring
-  { k: "cap", x1: 0.29, y1: 0.722, r1: 0.014, x2: 0.362, y2: 0.703, r2: 0.0095 },// little
-  { k: "cap", x1: 0.262, y1: 0.642, r1: 0.018, x2: 0.33, y2: 0.606, r2: 0.012 }, // thumb
-];
-
-/** The hand reaching back, in from the right. */
-const CREATOR: Prim[] = [
-  { k: "cap", x1: 1.02, y1: 0.78, r1: 0.05, x2: 0.775, y2: 0.672, r2: 0.04 },    // forearm
-  { k: "ell", x: 0.692, y: 0.635, rx: 0.07, ry: 0.049, rot: 0.34 },               // back of the hand
-  { k: "cap", x1: 0.69, y1: 0.616, r1: 0.019, x2: 0.492, y2: 0.565, r2: 0.0105 }, // index finger
-  { k: "cap", x1: 0.688, y1: 0.654, r1: 0.017, x2: 0.586, y2: 0.63, r2: 0.012 },  // middle, folded
-  { k: "cap", x1: 0.692, y1: 0.674, r1: 0.016, x2: 0.602, y2: 0.657, r2: 0.011 }, // ring
-  { k: "cap", x1: 0.698, y1: 0.692, r1: 0.014, x2: 0.624, y2: 0.68, r2: 0.0095 },// little
-  { k: "cap", x1: 0.726, y1: 0.612, r1: 0.018, x2: 0.654, y2: 0.586, r2: 0.012 },// thumb
-];
-
-/** A fall of cloth behind the right hand. */
-const MANTLE: Prim[] = [{ k: "ell", x: 0.87, y: 0.76, rx: 0.19, ry: 0.13, rot: -0.28 }];
-
-/** Map a lit figure onto the glyph grid: bright reads as dense, dark as sparse. */
-function figureLayer(prims: Prim[], opts: { slotLit?: Slot; slotMid?: Slot; slotDark?: Slot; scale?: number; light?: [number, number, number] } = {}): FieldFn {
-  const { slotLit = "a", slotMid = "d", slotDark = "c", scale = 1, light } = opts;
-  return ({ cols, rows, cw, ch }, put) => {
-    const W = cols * cw, H = rows * ch;
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) {
-        const b = shadeAt(c * cw, r * ch, prims, W, H, { light });
-        if (b < 0) continue;
-        const v = Math.min(1, b * scale);
-        if (v < 0.05) continue;
-        const gi = Math.min(11, Math.floor(Math.pow(v, 0.9) * 12));
-        const slot = v > 0.56 ? slotLit : v > 0.3 ? slotMid : slotDark;
-        put(c, r, gi, 0.3 + v * 0.7, slot);
-      }
-  };
+function tone(lum: number): number {
+  const k = 0.4;
+  const t = lum / (lum + k) / (1 / (1 + k));
+  return t * 0.66;
 }
 
-/** Warm plaster, crazed with age, and a glow where the hands nearly meet. */
-const plaster: FieldFn = ({ cols, rows }, put) => {
-  for (let r = 0; r < rows; r++)
+const painting: FieldFn = ({ cols, rows, cw, ch, dark }, put) => {
+  const canvasAspect = (cols * cw) / (rows * ch);
+  for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const n = hash(c, r, 7);
-      if (n > 0.955) put(c, r, DOT, 0.2, "c");
-      const crack = Math.sin(c * 0.09 + Math.sin(r * 0.07) * 2.6) + Math.sin(r * 0.11 + Math.sin(c * 0.05) * 2.2);
-      if (Math.abs(crack) < 0.012 && hash(c, r, 9) > 0.4) put(c, r, COMMA, 0.34, "c");
-      // the light gathers around the gap between the fingertips
-      const dx = (c / cols - 0.474) / 0.4, dy = (r / rows - 0.687) / 0.34;
-      const g = Math.max(0, 1 - (dx * dx + dy * dy));
-      if (g > 0.04 && hash(c, r, 61) > 0.62) put(c, r, g > 0.5 ? COLON : DOT, g * 0.44, "b");
+      const nx = c / cols, ny = r / rows;
+      // cover the frame from inside the crop, trimming whichever axis is long
+      let cu: number, cv: number;
+      if (canvasAspect > PAINTING_ASPECT) {
+        cu = nx;
+        cv = (ny - 0.5) * (canvasAspect / PAINTING_ASPECT) + 0.5;
+      } else {
+        cu = (nx - 0.5) * (PAINTING_ASPECT / canvasAspect) + 0.5;
+        cv = ny;
+      }
+      const lum = sampleAngel(CROP.u0 + cu * (CROP.u1 - CROP.u0), CROP.v0 + cv * (CROP.v1 - CROP.v0));
+      if (lum < 0) continue;
+
+      let t = tone(lum);
+      if (!dark) t = 1 - t; // ink density rather than light
+      if (t < 0.05) continue;
+
+      const gi = Math.min(11, Math.floor(t * 12));
+      const slot: Slot = t > 0.52 ? "a" : t > 0.28 ? "d" : "c";
+      put(c, r, gi, 0.18 + t * 0.82, slot);
     }
+  }
 };
 
-const fresco: World = {
-  id: "fresco",
-  // a painted surface wants resolution more than it wants legible letters
-  cellScale: 0.42,
+const fallenAngel: World = {
+  id: "fallen-angel",
+  // a painting wants tone, not legible letters
+  cellScale: 0.36,
   dark: {
-    bg: "#150e08",
-    a: "#f6e6c2",
+    bg: "#0b0705",
+    a: "#f7e8cc",
     b: "#f0a93f",
-    c: "#8a6040",
-    d: "#c4804e",
+    c: "#6d4a33",
+    d: "#b9793f",
     foam: "#ffd98a",
-    grid: "rgba(240,200,150,0.05)",
+    grid: "rgba(240,200,150,0.04)",
     muted: "#e0ad51",
     ink: "#ffe6b4",
   },
   light: {
-    bg: "#efe6d2",
-    a: "#2e2112",
-    b: "#96650f",
-    c: "#8a6a4a",
-    d: "#9c5f38",
+    bg: "#efe7d6",
+    a: "#241a10",
+    b: "#8a5c12",
+    c: "#9d8468",
+    d: "#7a5334",
     foam: "#6b4a12",
-    grid: "rgba(90,60,30,0.10)",
+    grid: "rgba(90,60,30,0.09)",
     muted: "#8a5812",
     ink: "#45300a",
   },
-  layers: [
-    { depth: 3, draw: plaster },
-    { depth: 9, draw: figureLayer(MANTLE, { slotLit: "d", slotMid: "c", slotDark: "c", scale: 0.72, light: [-0.4, -0.5, 0.77] }) },
-    { depth: 16, draw: (f, put, blit) => { figureLayer(ADAM)(f, put, blit); figureLayer(CREATOR)(f, put, blit); } },
-  ],
+  layers: [{ depth: 2, draw: painting }],
   flyers: [],
 };
 
-export const WORLDS: World[] = [deepField, fresco];
+export const WORLDS: World[] = [deepField, fallenAngel];
