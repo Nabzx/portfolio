@@ -61,6 +61,8 @@ export type World = {
   dark: Palette; light: Palette;
   /** Baked back-to-front. Each layer parallaxes by a different amount. */
   layers: { depth: number; draw: FieldFn }[];
+  /** Bake the backdrop on a finer grid: 0.5 halves the cell, doubling detail. */
+  cellScale?: number;
   /** Points the constellation lines may join, in cells. Optional. */
   stars?: (cols: number, rows: number) => { c: number; r: number }[];
   flyers: FlyerSpec[];
@@ -287,28 +289,28 @@ const deepField: World = {
 
 /** The reaching hand, in from the lower left. */
 const ADAM: Prim[] = [
-  { k: "cap", x1: -0.02, y1: 0.95, r1: 0.05, x2: 0.215, y2: 0.805, r2: 0.04 },   // forearm
-  { k: "ell", x: 0.295, y: 0.762, rx: 0.072, ry: 0.05, rot: -0.42 },              // back of the hand
-  { k: "cap", x1: 0.3, y1: 0.742, r1: 0.019, x2: 0.452, y2: 0.672, r2: 0.0105 },  // index finger
-  { k: "cap", x1: 0.3, y1: 0.782, r1: 0.017, x2: 0.4, y2: 0.747, r2: 0.012 },     // middle, folded
-  { k: "cap", x1: 0.296, y1: 0.804, r1: 0.016, x2: 0.382, y2: 0.777, r2: 0.011 }, // ring
-  { k: "cap", x1: 0.29, y1: 0.822, r1: 0.014, x2: 0.362, y2: 0.803, r2: 0.0095 },// little
-  { k: "cap", x1: 0.262, y1: 0.742, r1: 0.018, x2: 0.33, y2: 0.706, r2: 0.012 }, // thumb
+  { k: "cap", x1: -0.02, y1: 0.85, r1: 0.05, x2: 0.215, y2: 0.705, r2: 0.04 },   // forearm
+  { k: "ell", x: 0.295, y: 0.662, rx: 0.072, ry: 0.05, rot: -0.42 },              // back of the hand
+  { k: "cap", x1: 0.3, y1: 0.642, r1: 0.019, x2: 0.452, y2: 0.572, r2: 0.0105 },  // index finger
+  { k: "cap", x1: 0.3, y1: 0.682, r1: 0.017, x2: 0.4, y2: 0.647, r2: 0.012 },     // middle, folded
+  { k: "cap", x1: 0.296, y1: 0.704, r1: 0.016, x2: 0.382, y2: 0.677, r2: 0.011 }, // ring
+  { k: "cap", x1: 0.29, y1: 0.722, r1: 0.014, x2: 0.362, y2: 0.703, r2: 0.0095 },// little
+  { k: "cap", x1: 0.262, y1: 0.642, r1: 0.018, x2: 0.33, y2: 0.606, r2: 0.012 }, // thumb
 ];
 
 /** The hand reaching back, in from the right. */
 const CREATOR: Prim[] = [
-  { k: "cap", x1: 1.02, y1: 0.88, r1: 0.05, x2: 0.775, y2: 0.772, r2: 0.04 },    // forearm
-  { k: "ell", x: 0.692, y: 0.735, rx: 0.07, ry: 0.049, rot: 0.34 },               // back of the hand
-  { k: "cap", x1: 0.69, y1: 0.716, r1: 0.019, x2: 0.492, y2: 0.665, r2: 0.0105 }, // index finger
-  { k: "cap", x1: 0.688, y1: 0.754, r1: 0.017, x2: 0.586, y2: 0.73, r2: 0.012 },  // middle, folded
-  { k: "cap", x1: 0.692, y1: 0.774, r1: 0.016, x2: 0.602, y2: 0.757, r2: 0.011 }, // ring
-  { k: "cap", x1: 0.698, y1: 0.792, r1: 0.014, x2: 0.624, y2: 0.78, r2: 0.0095 },// little
-  { k: "cap", x1: 0.726, y1: 0.712, r1: 0.018, x2: 0.654, y2: 0.686, r2: 0.012 },// thumb
+  { k: "cap", x1: 1.02, y1: 0.78, r1: 0.05, x2: 0.775, y2: 0.672, r2: 0.04 },    // forearm
+  { k: "ell", x: 0.692, y: 0.635, rx: 0.07, ry: 0.049, rot: 0.34 },               // back of the hand
+  { k: "cap", x1: 0.69, y1: 0.616, r1: 0.019, x2: 0.492, y2: 0.565, r2: 0.0105 }, // index finger
+  { k: "cap", x1: 0.688, y1: 0.654, r1: 0.017, x2: 0.586, y2: 0.63, r2: 0.012 },  // middle, folded
+  { k: "cap", x1: 0.692, y1: 0.674, r1: 0.016, x2: 0.602, y2: 0.657, r2: 0.011 }, // ring
+  { k: "cap", x1: 0.698, y1: 0.692, r1: 0.014, x2: 0.624, y2: 0.68, r2: 0.0095 },// little
+  { k: "cap", x1: 0.726, y1: 0.612, r1: 0.018, x2: 0.654, y2: 0.586, r2: 0.012 },// thumb
 ];
 
 /** A fall of cloth behind the right hand. */
-const MANTLE: Prim[] = [{ k: "ell", x: 0.87, y: 0.86, rx: 0.19, ry: 0.13, rot: -0.28 }];
+const MANTLE: Prim[] = [{ k: "ell", x: 0.87, y: 0.76, rx: 0.19, ry: 0.13, rot: -0.28 }];
 
 /** Map a lit figure onto the glyph grid: bright reads as dense, dark as sparse. */
 function figureLayer(prims: Prim[], opts: { slotLit?: Slot; slotMid?: Slot; slotDark?: Slot; scale?: number; light?: [number, number, number] } = {}): FieldFn {
@@ -333,18 +335,20 @@ const plaster: FieldFn = ({ cols, rows }, put) => {
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       const n = hash(c, r, 7);
-      if (n > 0.979) put(c, r, DOT, 0.16, "c");
+      if (n > 0.955) put(c, r, DOT, 0.2, "c");
       const crack = Math.sin(c * 0.09 + Math.sin(r * 0.07) * 2.6) + Math.sin(r * 0.11 + Math.sin(c * 0.05) * 2.2);
-      if (Math.abs(crack) < 0.02 && hash(c, r, 9) > 0.45) put(c, r, COMMA, 0.28, "c");
+      if (Math.abs(crack) < 0.012 && hash(c, r, 9) > 0.4) put(c, r, COMMA, 0.34, "c");
       // the light gathers around the gap between the fingertips
       const dx = (c / cols - 0.474) / 0.4, dy = (r / rows - 0.687) / 0.34;
       const g = Math.max(0, 1 - (dx * dx + dy * dy));
-      if (g > 0.04 && hash(c, r, 61) > 0.72) put(c, r, g > 0.5 ? COLON : DOT, g * 0.38, "b");
+      if (g > 0.04 && hash(c, r, 61) > 0.62) put(c, r, g > 0.5 ? COLON : DOT, g * 0.44, "b");
     }
 };
 
 const fresco: World = {
   id: "fresco",
+  // a painted surface wants resolution more than it wants legible letters
+  cellScale: 0.42,
   dark: {
     bg: "#150e08",
     a: "#f6e6c2",

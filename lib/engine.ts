@@ -86,10 +86,8 @@ export function startEngine(
   const slotColor = (p: Palette, s: Slot) =>
     s === "a" ? p.a : s === "b" ? p.b : s === "c" ? p.c : s === "d" ? p.d : p.foam;
 
-  /** The clearing: [data-avoid] elements fade whatever would cross them. */
-  function maskAt(col: number, row: number): number {
+  function maskPx(x: number, y: number): number {
     if (avoidRects.length === 0) return 1;
-    const x = col * cw + cw / 2, y = row * chh + chh / 2;
     let m = 1;
     for (const r of avoidRects) {
       const dx = Math.max(Math.abs(x - (r.x + r.w / 2)) - r.w / 2, 0);
@@ -101,32 +99,44 @@ export function startEngine(
     return m;
   }
 
+  /** The clearing: [data-avoid] elements fade whatever would cross them. */
+  function maskAt(col: number, row: number): number {
+    return maskPx(col * cw + cw / 2, row * chh + chh / 2);
+  }
+
   /* ───────────────────────────── glyph atlas ───────────────────────────── */
 
-  function atlasFor(color: string): HTMLCanvasElement {
-    const key = `${color}|${dpr}|${cw}x${chh}`;
+  function atlasFor(color: string, aw: number, ah: number): HTMLCanvasElement {
+    const key = `${color}|${dpr}|${aw.toFixed(2)}x${ah.toFixed(2)}`;
     const hit = atlas.get(key);
     if (hit) return hit;
     const a = document.createElement("canvas");
-    a.width = Math.ceil(ALPHABET.length * cw * dpr);
-    a.height = Math.ceil(chh * dpr);
+    a.width = Math.ceil(ALPHABET.length * aw * dpr);
+    a.height = Math.ceil(ah * dpr);
     const g = a.getContext("2d");
     if (g) {
       g.scale(dpr, dpr);
-      g.font = `500 ${Math.max(7, chh - 1)}px ${fontStack}`;
+      // below about 5px the glyphs stop being letters and become a halftone,
+      // which is exactly what a painted surface wants
+      g.font = `500 ${Math.max(3.5, ah - 1)}px ${fontStack}`;
       g.textAlign = "center";
       g.textBaseline = "middle";
       g.fillStyle = color;
-      for (let i = 0; i < ALPHABET.length; i++) g.fillText(ALPHABET[i], i * cw + cw / 2, chh / 2 + 0.5);
+      for (let i = 0; i < ALPHABET.length; i++) g.fillText(ALPHABET[i], i * aw + aw / 2, ah / 2 + 0.5);
     }
     atlas.set(key, a);
     return a;
   }
 
-  function stamp(t: CanvasRenderingContext2D, color: string, gi: number, col: number, row: number, alpha: number) {
+  function stampAt(t: CanvasRenderingContext2D, color: string, gi: number, col: number, row: number, alpha: number, aw: number, ah: number) {
     if (alpha <= 0.02) return;
     t.globalAlpha = alpha > 1 ? 1 : alpha;
-    t.drawImage(atlasFor(color), gi * cw * dpr, 0, cw * dpr, chh * dpr, col * cw, row * chh, cw, chh);
+    t.drawImage(atlasFor(color, aw, ah), gi * aw * dpr, 0, aw * dpr, ah * dpr, col * aw, row * ah, aw, ah);
+  }
+
+  /** Stamp on the main grid. */
+  function stamp(t: CanvasRenderingContext2D, color: string, gi: number, col: number, row: number, alpha: number) {
+    stampAt(t, color, gi, col, row, alpha, cw, chh);
   }
 
   /* ───────────────────────── a world, brought on stage ─────────────────── */
@@ -134,21 +144,26 @@ export function startEngine(
   function makeRuntime(idx: number): Runtime {
     const world = WORLDS[idx];
     const p = pal(idx);
-    const gc = cols + padC * 2;
-    const gr = rows + padR * 2;
+    // a world may bake its backdrop on a finer grid than the page uses; the
+    // layer is still one image at the same pixel size, so nothing else changes
+    const sc = world.cellScale ?? 1;
+    const lcw = cw * sc, lch = chh * sc;
+    const gc = Math.ceil((cols + padC * 2) / sc);
+    const gr = Math.ceil((rows + padR * 2) / sc);
+    const offX = padC * cw, offY = padR * chh;
 
     const layers = world.layers.map((layer) => {
       const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.ceil(gc * cw * dpr));
-      c.height = Math.max(1, Math.ceil(gr * chh * dpr));
+      c.width = Math.max(1, Math.ceil(gc * lcw * dpr));
+      c.height = Math.max(1, Math.ceil(gr * lch * dpr));
       const g = c.getContext("2d");
       if (g) {
         g.scale(dpr, dpr);
         const put = (col: number, row: number, glyph: number, alpha: number, s: Slot) => {
           if (col < 0 || row < 0 || col >= gc || row >= gr) return;
-          const m = maskAt(col - padC, row - padR);
+          const m = maskPx(col * lcw + lcw / 2 - offX, row * lch + lch / 2 - offY);
           if (m <= 0.03) return;
-          stamp(g, slotColor(p, s), clamp(glyph, 0, ALPHABET.length - 1), col, row, alpha * m);
+          stampAt(g, slotColor(p, s), clamp(glyph, 0, ALPHABET.length - 1), col, row, alpha * m, lcw, lch);
         };
         const blit = (sp: Sprite, col: number, row: number, tint: Slot, glow: Slot, aScale = 1) => {
           for (let r = 0; r < sp.h; r++)
@@ -159,7 +174,7 @@ export function startEngine(
               put(col + c2, row + r, sp.g[i], sp.a[i] * aScale, useSlot);
             }
         };
-        layer.draw({ cols: gc, rows: gr, cw, ch: chh }, put, blit);
+        layer.draw({ cols: gc, rows: gr, cw: lcw, ch: lch }, put, blit);
         g.globalAlpha = 1;
       }
       return c;
@@ -169,8 +184,8 @@ export function startEngine(
       idx,
       layers,
       stars: (world.stars?.(gc, gr) ?? []).map((s) => ({
-        x: (s.c - padC) * cw + cw / 2,
-        y: (s.r - padR) * chh + chh / 2,
+        x: s.c * lcw + lcw / 2 - offX,
+        y: s.r * lch + lch / 2 - offY,
       })),
       flyers: world.flyers.map((spec) => ({
         spec,
