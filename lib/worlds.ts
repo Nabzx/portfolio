@@ -10,7 +10,7 @@
  * paper, multiply instead of lighter.
  */
 
-import { COMET, type Sprite } from "./sprites";
+import { ARM, CHERUB_FRAMES, COMET, mirror, type Sprite } from "./sprites";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -20,6 +20,7 @@ export type Palette = {
   b: string; // neon pink — the rocket, the near rocks
   c: string; // cool blue — faint stars, the planet, far rocks
   d: string; // violet — the nebula, the galaxy, mid rocks
+  foam: string; // the crest of the tide, as one world hands to the next
   grid: string; muted: string; ink: string;
 };
 
@@ -59,8 +60,8 @@ export type World = {
   dark: Palette; light: Palette;
   /** Baked back-to-front. Each layer parallaxes by a different amount. */
   layers: { depth: number; draw: FieldFn }[];
-  /** Bright stars, in cells — used for the constellation lines. */
-  stars: (cols: number, rows: number) => { c: number; r: number }[];
+  /** Points the constellation lines may join, in cells. Optional. */
+  stars?: (cols: number, rows: number) => { c: number; r: number }[];
   flyers: FlyerSpec[];
   streaks?: StreakSpec;
   comet?: CometSpec;
@@ -205,6 +206,7 @@ const deepField: World = {
     b: "#ff2e9a",
     c: "#7b93d6",
     d: "#b24ddb",
+    foam: "#ff9fd6",
     grid: "rgba(150,180,255,0.055)",
     muted: "#ff2e9a",
     ink: "#ffa8dc",
@@ -215,6 +217,7 @@ const deepField: World = {
     b: "#c01f73",
     c: "#6d7d9e",
     d: "#8d3f9e",
+    foam: "#8d2f6a",
     grid: "rgba(50,85,164,0.10)",
     muted: "#e0007a",
     ink: "#99004f",
@@ -268,5 +271,133 @@ const deepField: World = {
   comet: { every: 23_000, ms: 9_000, tail: 46, slot: "a", tailSlot: "b" },
 };
 
-export const WORLDS: World[] = [deepField];
-export const WORLD = deepField;
+/* ─────────────────────────── 2. the fresco ──────────────────────────────
+   A chapel ceiling: a coffered vault overhead, a shaft of light falling from
+   the upper left, drapery hung across the span, putti drifting through it,
+   and two arms reaching toward one another below. Plaster everywhere, crazed
+   with age.
+
+   Composed from scratch in the Renaissance idiom — it is not a copy of any
+   particular painting.                                                     */
+
+/** The vault: a coffered barrel arch springing from both sides. */
+const vault: FieldFn = ({ cols, rows }, put) => {
+  const cx = cols * 0.5;
+  const rx = cols * 0.62;
+  const ry = rows * 0.46;
+  const cy = rows * 0.02;
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const u = (c - cx) / rx;
+      const v = (r - cy) / ry;
+      const d = Math.sqrt(u * u + v * v);
+      if (d > 1.02) continue;
+      // the arch itself, a broad band of masonry
+      if (d > 0.88) { if (hash(c, r, 21) > 0.12) put(c, r, d > 0.96 ? EQ : HASH, 0.82, "d"); continue; }
+      // coffers: sunken panels in a grid that follows the curve
+      const th = Math.atan2(v, u);
+      const band = Math.floor(th / (Math.PI / 14));
+      const ringI = Math.floor(d * 7);
+      const edge = Math.abs((th / (Math.PI / 14)) % 1 - 0.5) > 0.4 || Math.abs(d * 7 % 1 - 0.5) > 0.4;
+      if (d < 0.85 && d > 0.26) {
+        if (edge) put(c, r, EQ, 0.5, "c");
+        else if (hash(band, ringI, 33) > 0.55) put(c, r, COLON, 0.26, "c");
+      }
+    }
+};
+
+/** A shaft of light coming in from the upper left. */
+const shaft: FieldFn = ({ cols, rows }, put) => {
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const u = c / cols - 0.1;
+      const v = r / rows - 0.02;
+      const along = u * 0.62 + v * 0.78;
+      const across = Math.abs(u * 0.78 - v * 0.62);
+      const half = 0.06 + along * 0.17;
+      if (along <= 0 || across >= half) continue;
+      const fall = (1 - across / half) * (1 - along * 0.55);
+      if (fall > 0.05 && hash(c, r, 141) > 0.42) put(c, r, fall > 0.4 ? PCT : fall > 0.22 ? SEMI : COLON, fall * 0.95, "b");
+    }
+};
+
+/** Drapery hung in swags across the span. */
+const drapery: FieldFn = ({ cols, rows }, put) => {
+  for (let i = 0; i < 2; i++) {
+    const top = rows * (0.12 + i * 0.07);
+    const sag = rows * (0.1 + i * 0.03);
+    const phase = i * 1.7;
+    for (let c = 0; c < cols; c++) {
+      const u = (c / cols) * Math.PI * (2 + i);
+      const y = top + Math.abs(Math.sin(u + phase)) * sag;
+      for (let k = 0; k < 4 + (i % 2); k++) {
+        const r = Math.round(y + k);
+        if (r < 0 || r >= rows) continue;
+        if (hash(c, r, 55 + i) > 0.12) put(c, r, k === 0 ? EQ : k < 3 ? HASH : PCT, 0.72 - k * 0.1, i === 1 ? "d" : "c");
+      }
+      // folds falling from the swag
+      if (hash(c, i, 77) > 0.965)
+        for (let k = 4; k < 16; k++) {
+          const r = Math.round(y + k);
+          if (r < rows && hash(c, r, 91) > 0.3) put(c, r, DASH, 0.3 - k * 0.012, "c");
+        }
+    }
+  }
+};
+
+/** Plaster: a warm ground, crazed with age. */
+const plaster: FieldFn = ({ cols, rows }, put) => {
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const n = hash(c, r, 7);
+      if (n > 0.982) put(c, r, DOT, 0.14, "c");
+      // craquelure: long thin cracks wandering across the surface
+      const crack = Math.sin(c * 0.09 + Math.sin(r * 0.07) * 2.6) + Math.sin(r * 0.11 + Math.sin(c * 0.05) * 2.2);
+      if (Math.abs(crack) < 0.022 && hash(c, r, 9) > 0.45) put(c, r, COMMA, 0.3, "c");
+    }
+};
+
+const fresco: World = {
+  id: "fresco",
+  dark: {
+    bg: "#150e08",
+    a: "#f4e2ba",
+    b: "#f0a93f",
+    c: "#9a6c45",
+    d: "#c47c4e",
+    foam: "#ffd98a",
+    grid: "rgba(240,200,150,0.05)",
+    muted: "#e0ad51",
+    ink: "#ffe6b4",
+  },
+  light: {
+    bg: "#efe6d2",
+    a: "#3a2a18",
+    b: "#96650f",
+    c: "#7d5c3d",
+    d: "#a0613c",
+    foam: "#6b4a12",
+    grid: "rgba(90,60,30,0.10)",
+    muted: "#8a5812",
+    ink: "#45300a",
+  },
+  layers: [
+    { depth: 3, draw: (f, put, blit) => { plaster(f, put, blit); vault(f, put, blit); } },
+    { depth: 9, draw: (f, put, blit) => { shaft(f, put, blit); drapery(f, put, blit); } },
+    {
+      // the two arms, reaching toward one another below the text
+      depth: 18,
+      draw: ({ cols, rows }, put, blit) => {
+        const y = Math.round(rows * 0.68);
+        blit(ARM, Math.round(cols * 0.5) - ARM.w - 4, y, "a", "a", 1);
+        blit(mirror(ARM), Math.round(cols * 0.5) + 4, y, "a", "a", 1);
+      },
+    },
+  ],
+  flyers: [
+    { frames: CHERUB_FRAMES, fps: 2, x: 0.2, y: 0.3, speed: 9, bob: 7, bobHz: 0.2, drift: 8, bank: 0.1, alpha: 0.9, tint: "a", glowTint: "b", seed: 5, band: [0.2, 0.42] },
+    { frames: CHERUB_FRAMES, fps: 2, x: 0.78, y: 0.24, speed: -7, bob: 6, bobHz: 0.16, drift: 7, bank: 0.1, alpha: 0.78, tint: "d", glowTint: "b", seed: 13, band: [0.14, 0.34] },
+  ],
+};
+
+export const WORLDS: World[] = [deepField, fresco];

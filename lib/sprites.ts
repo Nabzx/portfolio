@@ -104,3 +104,67 @@ export const ROCKET_FRAMES = [ROCKET_A, ROCKET_B, ROCKET_C, ROCKET_B];
 
 /** The comet nucleus. Its tail is drawn by the engine. */
 export const COMET = sprite(["=#=", "#@#", "=#="]);
+
+/* ──────────────────────────── the fresco world ────────────────────────── */
+
+/** Mirror a sprite left-to-right, for figures that face each other. */
+export function mirror(sp: Sprite): Sprite {
+  const g = new Int8Array(sp.w * sp.h);
+  const a = new Float32Array(sp.w * sp.h);
+  const st = new Uint8Array(sp.w * sp.h);
+  for (let y = 0; y < sp.h; y++)
+    for (let x = 0; x < sp.w; x++) {
+      const from = y * sp.w + (sp.w - 1 - x);
+      const to = y * sp.w + x;
+      g[to] = sp.g[from];
+      a[to] = sp.a[from];
+      st[to] = sp.s[from];
+    }
+  return { w: sp.w, h: sp.h, ox: sp.w - 1 - sp.ox, oy: sp.oy, g, a, s: st };
+}
+
+/**
+ * An arm reaching right, index finger extended, the rest of the hand folded
+ * under. Drawn heavy on the lit upper edge and dark underneath, the way a
+ * fresco models a limb.
+ */
+export const ARM = sprite([
+  "..............................................",
+  ".......................................=====..",
+  "..................................==@@@@@@@...",
+  "..............................==@@@@@@@=......",
+  "....................=====@@@@@@@@=............",
+  "..........==========@@@@@@@@##................",
+  "=====@@@@@@@@@@@@@@@@@@######%%...............",
+  "@@@@@@@@@@@@@@@@@@@#######%%%%%%..............",
+  "@@@@@@@@@@@@@@@@#######%%%%%%%%...............",
+  "=====%%%%%%%%%%######%%%%%%%:.................",
+  "..........%%%%%%####%%%%::....................",
+  "...............%%%%%%::.......................",
+  "..............................................",
+]);
+
+/** A putto: small winged figure, seen from the side. */
+export const CHERUB_A = sprite([
+  "..==......",
+  ".=##=.....",
+  "=####=.==.",
+  "=####=###=",
+  ".=##==###=",
+  "..====#=..",
+  "...=##=...",
+  "...=..=...",
+]);
+
+export const CHERUB_B = sprite([
+  "..==..==..",
+  ".=##==##=.",
+  "=####=###=",
+  "=####==#=.",
+  ".=##==....",
+  "..====....",
+  "...=##=...",
+  "...=..=...",
+]);
+
+export const CHERUB_FRAMES = [CHERUB_A, CHERUB_B];
