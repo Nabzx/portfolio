@@ -109,8 +109,8 @@ main {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  /* sits a little above centre, which leaves the planets room below */
-  padding: 40px 16px calc(40px + 16vh);
+  /* sits below centre, so the painting's face stays clear */
+  padding: calc(40px + 19vh) 16px 40px;
 }
 
 .name {
@@ -155,7 +155,9 @@ main {
   animation-delay: calc(var(--i) * 80ms + 120ms);
 }
 
-.link:hover, .link:focus-visible {
+span.link { cursor: default }
+
+a.link:hover, a.link:focus-visible {
   color: var(--w-ink);
   text-decoration-color: currentColor;
 }

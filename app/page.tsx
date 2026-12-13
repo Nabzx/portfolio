@@ -18,6 +18,13 @@ export default function Home() {
                 <li key={link.id}>
                   <EmailLink index={i + 1} />
                 </li>
+              ) : link.href === "" ? (
+                <li key={link.id}>
+                  {/* no destination yet, so it reads as a label rather than a link */}
+                  <span className="link" aria-disabled="true" style={{ "--i": i + 1 } as React.CSSProperties}>
+                    {link.label}
+                  </span>
+                </li>
               ) : (
                 <li key={link.id}>
                   <a

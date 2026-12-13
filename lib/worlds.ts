@@ -11,7 +11,7 @@
  */
 
 import { COMET, type Sprite } from "./sprites";
-import { ANGEL, sampleAngel } from "./angel-data";
+import { ANGEL, PALETTE_LUM, sampleAngel } from "./angel-data";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -52,7 +52,7 @@ export type StreakSpec = { every: number; speed: number; slot: Slot; len: number
 export type CometSpec = { every: number; ms: number; tail: number; slot: Slot; tailSlot: Slot };
 
 export type FieldCtx = { cols: number; rows: number; cw: number; ch: number; dark: boolean };
-export type Put = (col: number, row: number, glyph: number, alpha: number, slot: Slot) => void;
+export type Put = (col: number, row: number, glyph: number, alpha: number, slot: Slot | string) => void;
 export type Blit = (sp: Sprite, col: number, row: number, tint: Slot, glow: Slot, aScale?: number) => void;
 export type FieldFn = (f: FieldCtx, put: Put, blit: Blit) => void;
 
@@ -282,28 +282,33 @@ const deepField: World = {
    In dark the bright paint glows against the ground. In light the mapping
    inverts, so the dark paint becomes ink on cream and it reads as a plate.  */
 
-/* Crop toward the figure: the far right of the canvas is open sky, which
-   blows out and fights the text. */
-const CROP = { u0: 0.05, v0: 0.08, u1: 0.68, v1: 0.8 };
+/* Crop toward the figure. The open sky on the right blows out and fights the
+   text, and the face is what you want to see. */
+/* Shaped close to the viewport's own aspect, so the cover fit trims almost
+   nothing and the head stays in frame. */
+const CROP = { u0: 0.04, v0: 0.06, u1: 0.66, v1: 0.645 };
 const PAINTING_ASPECT = (ANGEL.w * (CROP.u1 - CROP.u0)) / (ANGEL.h * (CROP.v1 - CROP.v0));
 
-/**
- * Reinhard-style tone map: compress the highlights so the sky stops blowing
- * out, lift the shadows so the figure keeps its modelling, then sit the whole
- * thing back so the links stay the brightest thing on the page.
- */
+/** Lift the shadows and hold the highlights, so the modelling survives. */
 function tone(lum: number): number {
-  const k = 0.4;
+  const k = 0.3;
   const t = lum / (lum + k) / (1 / (1 + k));
-  return t * 0.66;
+  return Math.min(1, t * 1.12);
 }
+
+/** 4x4 ordered dither, so flat passages still carry some grain. */
+const BAYER = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+].map((v) => v / 16 - 0.5);
 
 const painting: FieldFn = ({ cols, rows, cw, ch, dark }, put) => {
   const canvasAspect = (cols * cw) / (rows * ch);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const nx = c / cols, ny = r / rows;
-      // cover the frame from inside the crop, trimming whichever axis is long
       let cu: number, cv: number;
       if (canvasAspect > PAINTING_ASPECT) {
         cu = nx;
@@ -312,16 +317,18 @@ const painting: FieldFn = ({ cols, rows, cw, ch, dark }, put) => {
         cu = (nx - 0.5) * (PAINTING_ASPECT / canvasAspect) + 0.5;
         cv = ny;
       }
-      const lum = sampleAngel(CROP.u0 + cu * (CROP.u1 - CROP.u0), CROP.v0 + cv * (CROP.v1 - CROP.v0));
-      if (lum < 0) continue;
+      const idx = sampleAngel(CROP.u0 + cu * (CROP.u1 - CROP.u0), CROP.v0 + cv * (CROP.v1 - CROP.v0));
+      if (idx < 0) continue;
 
-      let t = tone(lum);
-      if (!dark) t = 1 - t; // ink density rather than light
-      if (t < 0.05) continue;
+      const hex = ANGEL.palette[idx];
+      const lum = PALETTE_LUM[idx];
+      // density follows light in the dark, and ink in the light
+      let t = dark ? tone(lum) : 1 - lum * 0.92;
+      t += BAYER[(r & 3) * 4 + (c & 3)] * 0.07;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      if (t < 0.04) continue;
 
-      const gi = Math.min(11, Math.floor(t * 12));
-      const slot: Slot = t > 0.52 ? "a" : t > 0.28 ? "d" : "c";
-      put(c, r, gi, 0.18 + t * 0.82, slot);
+      put(c, r, Math.min(11, Math.floor(t * 12)), 0.2 + t * 0.8, hex);
     }
   }
 };
@@ -329,7 +336,7 @@ const painting: FieldFn = ({ cols, rows, cw, ch, dark }, put) => {
 const fallenAngel: World = {
   id: "fallen-angel",
   // a painting wants tone, not legible letters
-  cellScale: 0.36,
+  cellScale: 0.3,
   dark: {
     bg: "#0b0705",
     a: "#f7e8cc",

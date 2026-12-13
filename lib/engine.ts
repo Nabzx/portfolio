@@ -83,8 +83,10 @@ export function startEngine(
   let avoidRects: { x: number; y: number; w: number; h: number }[] = [];
 
   const pal = (i: number): Palette => (theme === "dark" ? WORLDS[i].dark : WORLDS[i].light);
-  const slotColor = (p: Palette, s: Slot) =>
-    s === "a" ? p.a : s === "b" ? p.b : s === "c" ? p.c : s === "d" ? p.d : p.foam;
+  const slotColor = (p: Palette, s: Slot | string) =>
+    typeof s === "string" && s.charCodeAt(0) === 35 // a literal "#rrggbb"
+      ? s
+      : s === "a" ? p.a : s === "b" ? p.b : s === "c" ? p.c : s === "d" ? p.d : p.foam;
 
   function maskPx(x: number, y: number): number {
     if (avoidRects.length === 0) return 1;
@@ -159,7 +161,7 @@ export function startEngine(
       const g = c.getContext("2d");
       if (g) {
         g.scale(dpr, dpr);
-        const put = (col: number, row: number, glyph: number, alpha: number, s: Slot) => {
+        const put = (col: number, row: number, glyph: number, alpha: number, s: Slot | string) => {
           if (col < 0 || row < 0 || col >= gc || row >= gr) return;
           const m = maskPx(col * lcw + lcw / 2 - offX, row * lch + lch / 2 - offY);
           if (m <= 0.03) return;
