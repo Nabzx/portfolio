@@ -127,8 +127,9 @@ main {
 
 .links {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 0 12px;
+  gap: 2px 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -139,6 +140,9 @@ main {
 }
 
 .links li { display: flex }
+
+/* the second row sits just under the first */
+.links-more { margin-top: 2px }
 
 .link {
   display: inline-block;
@@ -180,14 +184,11 @@ a.link:hover, a.link:focus-visible {
   .name { font-size: 23px }
 }
 @media (max-width: 439.98px) {
-  .links { gap: 0 2px }
-  .link { padding: 9px 6px }
+  .links { gap: 0 4px }
+  .link { padding: 8px 5px }
 }
 @media (max-width: 389.98px) {
-  .links { flex-wrap: wrap }
-  .links li:nth-child(-n + 3) { order: 1 }
-  .links::after { content: ""; flex-basis: 100%; order: 2; height: 0 }
-  .links li:nth-child(n + 4) { order: 3 }
+  .links { gap: 0 2px }
 }
 
 @media (prefers-reduced-motion: reduce) {
