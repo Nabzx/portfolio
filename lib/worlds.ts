@@ -10,7 +10,8 @@
  * paper, multiply instead of lighter.
  */
 
-import { ARM, CHERUB_FRAMES, COMET, mirror, type Sprite } from "./sprites";
+import { COMET, type Sprite } from "./sprites";
+import { shadeAt, type Prim } from "./figures";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -272,88 +273,73 @@ const deepField: World = {
 };
 
 /* ─────────────────────────── 2. the fresco ──────────────────────────────
-   A chapel ceiling: a coffered vault overhead, a shaft of light falling from
-   the upper left, drapery hung across the span, putti drifting through it,
-   and two arms reaching toward one another below. Plaster everywhere, crazed
-   with age.
+   Two figures reaching for one another across the frame, fingers not quite
+   meeting — the oldest gesture in Western painting, and long out of any
+   copyright. Modelled from lit primitives rather than drawn as sprites, so
+   the limbs are round and the light does the work.                         */
 
-   Composed from scratch in the Renaissance idiom — it is not a copy of any
-   particular painting.                                                     */
+/** Reclining on the left, propped on one arm, the other extended right. */
+/*
+ * Cropped right in to the two hands. A whole figure cannot survive this grid —
+ * a head would be six characters across — but a hand at this scale has room
+ * for actual fingers, and the hands are the part everybody knows anyway.
+ */
 
-/** The vault: a coffered barrel arch springing from both sides. */
-const vault: FieldFn = ({ cols, rows }, put) => {
-  const cx = cols * 0.5;
-  const rx = cols * 0.62;
-  const ry = rows * 0.46;
-  const cy = rows * 0.02;
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      const u = (c - cx) / rx;
-      const v = (r - cy) / ry;
-      const d = Math.sqrt(u * u + v * v);
-      if (d > 1.02) continue;
-      // the arch itself, a broad band of masonry
-      if (d > 0.88) { if (hash(c, r, 21) > 0.12) put(c, r, d > 0.96 ? EQ : HASH, 0.82, "d"); continue; }
-      // coffers: sunken panels in a grid that follows the curve
-      const th = Math.atan2(v, u);
-      const band = Math.floor(th / (Math.PI / 14));
-      const ringI = Math.floor(d * 7);
-      const edge = Math.abs((th / (Math.PI / 14)) % 1 - 0.5) > 0.4 || Math.abs(d * 7 % 1 - 0.5) > 0.4;
-      if (d < 0.85 && d > 0.26) {
-        if (edge) put(c, r, EQ, 0.5, "c");
-        else if (hash(band, ringI, 33) > 0.55) put(c, r, COLON, 0.26, "c");
+/** The reaching hand, in from the lower left. */
+const ADAM: Prim[] = [
+  { k: "cap", x1: -0.02, y1: 0.95, r1: 0.05, x2: 0.215, y2: 0.805, r2: 0.04 },   // forearm
+  { k: "ell", x: 0.295, y: 0.762, rx: 0.072, ry: 0.05, rot: -0.42 },              // back of the hand
+  { k: "cap", x1: 0.3, y1: 0.742, r1: 0.019, x2: 0.452, y2: 0.672, r2: 0.0105 },  // index finger
+  { k: "cap", x1: 0.3, y1: 0.782, r1: 0.017, x2: 0.4, y2: 0.747, r2: 0.012 },     // middle, folded
+  { k: "cap", x1: 0.296, y1: 0.804, r1: 0.016, x2: 0.382, y2: 0.777, r2: 0.011 }, // ring
+  { k: "cap", x1: 0.29, y1: 0.822, r1: 0.014, x2: 0.362, y2: 0.803, r2: 0.0095 },// little
+  { k: "cap", x1: 0.262, y1: 0.742, r1: 0.018, x2: 0.33, y2: 0.706, r2: 0.012 }, // thumb
+];
+
+/** The hand reaching back, in from the right. */
+const CREATOR: Prim[] = [
+  { k: "cap", x1: 1.02, y1: 0.88, r1: 0.05, x2: 0.775, y2: 0.772, r2: 0.04 },    // forearm
+  { k: "ell", x: 0.692, y: 0.735, rx: 0.07, ry: 0.049, rot: 0.34 },               // back of the hand
+  { k: "cap", x1: 0.69, y1: 0.716, r1: 0.019, x2: 0.492, y2: 0.665, r2: 0.0105 }, // index finger
+  { k: "cap", x1: 0.688, y1: 0.754, r1: 0.017, x2: 0.586, y2: 0.73, r2: 0.012 },  // middle, folded
+  { k: "cap", x1: 0.692, y1: 0.774, r1: 0.016, x2: 0.602, y2: 0.757, r2: 0.011 }, // ring
+  { k: "cap", x1: 0.698, y1: 0.792, r1: 0.014, x2: 0.624, y2: 0.78, r2: 0.0095 },// little
+  { k: "cap", x1: 0.726, y1: 0.712, r1: 0.018, x2: 0.654, y2: 0.686, r2: 0.012 },// thumb
+];
+
+/** A fall of cloth behind the right hand. */
+const MANTLE: Prim[] = [{ k: "ell", x: 0.87, y: 0.86, rx: 0.19, ry: 0.13, rot: -0.28 }];
+
+/** Map a lit figure onto the glyph grid: bright reads as dense, dark as sparse. */
+function figureLayer(prims: Prim[], opts: { slotLit?: Slot; slotMid?: Slot; slotDark?: Slot; scale?: number; light?: [number, number, number] } = {}): FieldFn {
+  const { slotLit = "a", slotMid = "d", slotDark = "c", scale = 1, light } = opts;
+  return ({ cols, rows, cw, ch }, put) => {
+    const W = cols * cw, H = rows * ch;
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const b = shadeAt(c * cw, r * ch, prims, W, H, { light });
+        if (b < 0) continue;
+        const v = Math.min(1, b * scale);
+        if (v < 0.05) continue;
+        const gi = Math.min(11, Math.floor(Math.pow(v, 0.9) * 12));
+        const slot = v > 0.56 ? slotLit : v > 0.3 ? slotMid : slotDark;
+        put(c, r, gi, 0.3 + v * 0.7, slot);
       }
-    }
-};
+  };
+}
 
-/** A shaft of light coming in from the upper left. */
-const shaft: FieldFn = ({ cols, rows }, put) => {
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      const u = c / cols - 0.1;
-      const v = r / rows - 0.02;
-      const along = u * 0.62 + v * 0.78;
-      const across = Math.abs(u * 0.78 - v * 0.62);
-      const half = 0.06 + along * 0.17;
-      if (along <= 0 || across >= half) continue;
-      const fall = (1 - across / half) * (1 - along * 0.55);
-      if (fall > 0.05 && hash(c, r, 141) > 0.42) put(c, r, fall > 0.4 ? PCT : fall > 0.22 ? SEMI : COLON, fall * 0.95, "b");
-    }
-};
-
-/** Drapery hung in swags across the span. */
-const drapery: FieldFn = ({ cols, rows }, put) => {
-  for (let i = 0; i < 2; i++) {
-    const top = rows * (0.12 + i * 0.07);
-    const sag = rows * (0.1 + i * 0.03);
-    const phase = i * 1.7;
-    for (let c = 0; c < cols; c++) {
-      const u = (c / cols) * Math.PI * (2 + i);
-      const y = top + Math.abs(Math.sin(u + phase)) * sag;
-      for (let k = 0; k < 4 + (i % 2); k++) {
-        const r = Math.round(y + k);
-        if (r < 0 || r >= rows) continue;
-        if (hash(c, r, 55 + i) > 0.12) put(c, r, k === 0 ? EQ : k < 3 ? HASH : PCT, 0.72 - k * 0.1, i === 1 ? "d" : "c");
-      }
-      // folds falling from the swag
-      if (hash(c, i, 77) > 0.965)
-        for (let k = 4; k < 16; k++) {
-          const r = Math.round(y + k);
-          if (r < rows && hash(c, r, 91) > 0.3) put(c, r, DASH, 0.3 - k * 0.012, "c");
-        }
-    }
-  }
-};
-
-/** Plaster: a warm ground, crazed with age. */
+/** Warm plaster, crazed with age, and a glow where the hands nearly meet. */
 const plaster: FieldFn = ({ cols, rows }, put) => {
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       const n = hash(c, r, 7);
-      if (n > 0.982) put(c, r, DOT, 0.14, "c");
-      // craquelure: long thin cracks wandering across the surface
+      if (n > 0.979) put(c, r, DOT, 0.16, "c");
       const crack = Math.sin(c * 0.09 + Math.sin(r * 0.07) * 2.6) + Math.sin(r * 0.11 + Math.sin(c * 0.05) * 2.2);
-      if (Math.abs(crack) < 0.022 && hash(c, r, 9) > 0.45) put(c, r, COMMA, 0.3, "c");
+      if (Math.abs(crack) < 0.02 && hash(c, r, 9) > 0.45) put(c, r, COMMA, 0.28, "c");
+      // the light gathers around the gap between the fingertips
+      const dx = (c / cols - 0.474) / 0.4, dy = (r / rows - 0.687) / 0.34;
+      const g = Math.max(0, 1 - (dx * dx + dy * dy));
+      if (g > 0.04 && hash(c, r, 61) > 0.72) put(c, r, g > 0.5 ? COLON : DOT, g * 0.38, "b");
     }
 };
 
@@ -361,10 +347,10 @@ const fresco: World = {
   id: "fresco",
   dark: {
     bg: "#150e08",
-    a: "#f4e2ba",
+    a: "#f6e6c2",
     b: "#f0a93f",
-    c: "#9a6c45",
-    d: "#c47c4e",
+    c: "#8a6040",
+    d: "#c4804e",
     foam: "#ffd98a",
     grid: "rgba(240,200,150,0.05)",
     muted: "#e0ad51",
@@ -372,32 +358,21 @@ const fresco: World = {
   },
   light: {
     bg: "#efe6d2",
-    a: "#3a2a18",
+    a: "#2e2112",
     b: "#96650f",
-    c: "#7d5c3d",
-    d: "#a0613c",
+    c: "#8a6a4a",
+    d: "#9c5f38",
     foam: "#6b4a12",
     grid: "rgba(90,60,30,0.10)",
     muted: "#8a5812",
     ink: "#45300a",
   },
   layers: [
-    { depth: 3, draw: (f, put, blit) => { plaster(f, put, blit); vault(f, put, blit); } },
-    { depth: 9, draw: (f, put, blit) => { shaft(f, put, blit); drapery(f, put, blit); } },
-    {
-      // the two arms, reaching toward one another below the text
-      depth: 18,
-      draw: ({ cols, rows }, put, blit) => {
-        const y = Math.round(rows * 0.68);
-        blit(ARM, Math.round(cols * 0.5) - ARM.w - 4, y, "a", "a", 1);
-        blit(mirror(ARM), Math.round(cols * 0.5) + 4, y, "a", "a", 1);
-      },
-    },
+    { depth: 3, draw: plaster },
+    { depth: 9, draw: figureLayer(MANTLE, { slotLit: "d", slotMid: "c", slotDark: "c", scale: 0.72, light: [-0.4, -0.5, 0.77] }) },
+    { depth: 16, draw: (f, put, blit) => { figureLayer(ADAM)(f, put, blit); figureLayer(CREATOR)(f, put, blit); } },
   ],
-  flyers: [
-    { frames: CHERUB_FRAMES, fps: 2, x: 0.2, y: 0.3, speed: 9, bob: 7, bobHz: 0.2, drift: 8, bank: 0.1, alpha: 0.9, tint: "a", glowTint: "b", seed: 5, band: [0.2, 0.42] },
-    { frames: CHERUB_FRAMES, fps: 2, x: 0.78, y: 0.24, speed: -7, bob: 6, bobHz: 0.16, drift: 7, bank: 0.1, alpha: 0.78, tint: "d", glowTint: "b", seed: 13, band: [0.14, 0.34] },
-  ],
+  flyers: [],
 };
 
 export const WORLDS: World[] = [deepField, fresco];
