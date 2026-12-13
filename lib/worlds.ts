@@ -10,7 +10,7 @@
  * paper, multiply instead of lighter.
  */
 
-import { COMET, ROCKET_FRAMES, type Sprite } from "./sprites";
+import { COMET, type Sprite } from "./sprites";
 
 export type Slot = "a" | "b" | "c" | "d";
 
@@ -45,6 +45,8 @@ export type FlyerSpec = {
   pathMs?: number;           // how long one pass takes
 };
 
+export type StreakSpec = { every: number; speed: number; slot: Slot; len: number };
+
 export type CometSpec = { every: number; ms: number; tail: number; slot: Slot; tailSlot: Slot };
 
 export type FieldCtx = { cols: number; rows: number; cw: number; ch: number };
@@ -60,6 +62,7 @@ export type World = {
   /** Bright stars, in cells — used for the constellation lines. */
   stars: (cols: number, rows: number) => { c: number; r: number }[];
   flyers: FlyerSpec[];
+  streaks?: StreakSpec;
   comet?: CometSpec;
 };
 
@@ -80,42 +83,57 @@ const DOT = 0, COMMA = 1, COLON = 2, TILDE = 3, SEMI = 4, PLUS = 5,
 
 /* ───────────────────────────── the backdrop ───────────────────────────── */
 
-/** A ringed planet, low and to the right. */
-const planet: FieldFn = ({ cols, rows, cw, ch }, put) => {
-  const cx = cols * 0.8 * cw;
-  const cy = rows * 1.02 * ch;
-  const R = rows * 0.48 * ch;
-  const tilt = -0.22;
-  const cos = Math.cos(tilt), sin = Math.sin(tilt);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const dx = c * cw - cx;
-      const dy = r * ch - cy;
-      const u = (dx * cos - dy * sin) / (R * 2.05);
-      const v = (dx * sin + dy * cos) / (R * 0.46);
-      const rr = Math.sqrt(u * u + v * v);
-      if (rr > 0.76 && rr < 1.0 && hash(c, r, 55) > 0.25) {
-        const band = Math.abs(rr - 0.88) / 0.12;
-        put(c, r, band < 0.45 ? EQ : DASH, 0.5 - band * 0.2, "c");
+/**
+ * A planet. `ring` adds a tilted ring system; `lit` is the direction the light
+ * comes from. Banded cloud texture, speckled so it reads as drawn.
+ */
+function planetAt(
+  xf: number, yf: number, rf: number,
+  opts: { ring?: boolean; slot?: Slot; alpha?: number; tilt?: number; seed?: number } = {},
+): FieldFn {
+  const { ring = false, slot = "c", alpha = 1, tilt = -0.22, seed = 7 } = opts;
+  return ({ cols, rows, cw, ch }, put) => {
+    const cx = cols * xf * cw;
+    const cy = rows * yf * ch;
+    const R = rows * rf * ch;
+    if (ring) {
+      const cos = Math.cos(tilt), sin = Math.sin(tilt);
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++) {
+          const dx = c * cw - cx, dy = r * ch - cy;
+          const u = (dx * cos - dy * sin) / (R * 2.05);
+          const v = (dx * sin + dy * cos) / (R * 0.46);
+          const rr = Math.sqrt(u * u + v * v);
+          if (rr > 0.76 && rr < 1.0 && hash(c, r, 55 + seed) > 0.25) {
+            const band = Math.abs(rr - 0.88) / 0.12;
+            put(c, r, band < 0.45 ? EQ : DASH, (0.5 - band * 0.2) * alpha, slot);
+          }
+        }
+    }
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const dx = (c * cw - cx) / R, dy = (r * ch - cy) / R;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 1) continue;
+        const rim = Math.max(0.022, (1.3 * cw) / R);
+        if (Math.abs(d - 1) < rim) { put(c, r, EQ, Math.min(1, 0.9 * alpha), slot); continue; }
+        const lit = Math.max(0, -dx * 0.55 - dy * 0.84) * (1 - d * 0.35);
+        const bands = 0.5 + 0.5 * Math.sin(dy * 9 + Math.sin(dx * 3) * 0.6);
+        const v = lit * (0.55 + bands * 0.65);
+        if (v < 0.07) continue;
+        const g = v > 0.46 ? PCT : v > 0.3 ? EX : v > 0.18 ? COLON : DOT;
+        if (hash(c, r, seed) > 0.1) put(c, r, g, Math.min(0.85, 0.26 + v * 1.1) * alpha, slot);
       }
-    }
-  }
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const dx = (c * cw - cx) / R;
-      const dy = (r * ch - cy) / R;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d > 1) continue;
-      if (Math.abs(d - 1) < 0.012) { put(c, r, EQ, 0.75, "c"); continue; }
-      const lit = Math.max(0, -dx * 0.55 - dy * 0.84) * (1 - d * 0.35);
-      const bands = 0.5 + 0.5 * Math.sin(dy * 9 + Math.sin(dx * 3) * 0.6);
-      const v = lit * (0.55 + bands * 0.65);
-      if (v < 0.07) continue;
-      const g = v > 0.46 ? PCT : v > 0.3 ? EX : v > 0.18 ? COLON : DOT;
-      if (hash(c, r, 7) > 0.12) put(c, r, g, Math.min(0.78, 0.2 + v), "c");
-    }
-  }
-};
+  };
+}
+
+/** The sky's planets: one ringed giant low and right, three smaller ones. */
+const planets: FieldFn[] = [
+  planetAt(0.8, 1.02, 0.48, { ring: true, seed: 7 }),
+  planetAt(0.78, 0.21, 0.1, { slot: "d", alpha: 0.95, seed: 23 }),
+  planetAt(0.13, 0.7, 0.085, { slot: "c", alpha: 0.85, seed: 31 }),
+  planetAt(0.33, 0.87, 0.05, { slot: "b", alpha: 0.8, seed: 41 }),
+];
 
 /** A barred spiral, far enough away to be a smudge with structure. */
 const galaxy: FieldFn = ({ cols, rows }, put) => {
@@ -153,6 +171,10 @@ const nebula: FieldFn = ({ cols, rows }, put) => {
     { x: 0.42, y: 0.88, rx: 0.3, ry: 0.18, k: 7 },
     { x: 0.6, y: 0.1, rx: 0.3, ry: 0.2, k: 8 },
     { x: 0.95, y: 0.34, rx: 0.2, ry: 0.26, k: 9 },
+    { x: 0.3, y: 0.3, rx: 0.28, ry: 0.24, k: 10 },
+    { x: 0.52, y: 0.58, rx: 0.34, ry: 0.22, k: 11 },
+    { x: 0.08, y: 0.12, rx: 0.22, ry: 0.2, k: 12 },
+    { x: 0.68, y: 0.74, rx: 0.26, ry: 0.2, k: 13 },
   ];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -164,47 +186,16 @@ const nebula: FieldFn = ({ cols, rows }, put) => {
         if (d < 1) v = Math.max(v, (1 - d) * (0.65 + hash(c >> 2, r >> 2, cl.k) * 0.6));
       }
       if (v < 0.06) continue;
-      if (hash(c, r, 71) > 0.22 + v * 0.46) continue;
+      if (hash(c, r, 71) > 0.3 + v * 0.52) continue;
       const g = v > 0.62 ? SEMI : v > 0.42 ? COLON : v > 0.22 ? COMMA : DOT;
-      put(c, r, g, Math.min(0.42, 0.1 + v * 0.4), "d");
+      // roughly a third of the gas burns pink rather than violet
+      const pink = hash(c >> 3, r >> 3, 137) > 0.66;
+      put(c, r, g, Math.min(0.46, 0.1 + v * 0.44), pink ? "b" : "d");
     }
   }
 };
 
 const BRIGHT = 0.9972, PINK = 0.9948, MID = 0.989, FAINT = 0.966, DUST = 0.862;
-
-/** Waypoints of the rocket's circuit, in screen fractions. */
-const FLIGHT: [number, number][] = [
-  [-0.14, 0.5],   // in from the middle left
-  [0.16, 0.45],
-  [0.5, 0.31],    // over the links
-  [0.86, 0.36],
-  [1.18, 0.44],   // away to the right
-  [1.32, 0.58],
-  [0.86, 0.69],   // back in from the right, lower
-  [0.5, 0.73],    // under the links
-  [0.3, 0.68],
-  [0.22, 0.57],   // around their left end
-  [0.26, 0.44],
-  [0.42, 0.32],   // up over the top
-  [0.72, 0.3],
-  [1.06, 0.37],
-  [1.32, 0.3],    // and away again
-  [1.5, -0.3],    // off-stage, back round to the start
-  [-0.5, -0.3],
-];
-
-/** Catmull-Rom through a closed ring of points. */
-function spline(pts: [number, number][], t: number): { x: number; y: number } {
-  const n = pts.length;
-  const f = ((t % 1) + 1) % 1 * n;
-  const i = Math.floor(f) % n;
-  const u = f - Math.floor(f);
-  const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-  const q = (a: number, b: number, c: number, d: number) =>
-    0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
-  return { x: q(p0[0], p1[0], p2[0], p3[0]), y: q(p0[1], p1[1], p2[1], p3[1]) };
-}
 
 const deepField: World = {
   id: "deep-field",
@@ -235,7 +226,7 @@ const deepField: World = {
       draw: (f, put, blit) => {
         nebula(f, put, blit);
         galaxy(f, put, blit);
-        planet(f, put, blit);
+        for (const p of planets) p(f, put, blit);
         for (let r = 0; r < f.rows; r++)
           for (let c = 0; c < f.cols; c++)
             if (hash(c, r, 101) > DUST && hash(c, r, 101) <= FAINT) put(c, r, DOT, 0.3, "c");
@@ -272,19 +263,8 @@ const deepField: World = {
       for (let c = 0; c < cols; c++) if (hash(c, r, 101) > MID) out.push({ c, r });
     return out;
   },
-  flyers: [
-    /* Two passes, flown as one closed loop:
-         in from the middle left, up over the links, out to the right;
-         back in from the right, under the links, around their left end,
-         up over the top and away right again.
-       The return leg between loops is routed off-screen above the frame. */
-    {
-      frames: ROCKET_FRAMES, fps: 10, x: 0, y: 0, speed: 1, seed: 3,
-      tint: "b", glowTint: "a", bank: 0, maskFloor: 0.78,
-      pathMs: 38_000,
-      path: (t) => spline(FLIGHT, t),
-    },
-  ],
+  flyers: [],
+  streaks: { every: 1700, speed: 980, slot: "a", len: 11 },
   comet: { every: 23_000, ms: 9_000, tail: 46, slot: "a", tailSlot: "b" },
 };
 

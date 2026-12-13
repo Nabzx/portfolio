@@ -109,7 +109,8 @@ main {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  padding: 40px 16px;
+  /* sits a little above centre, which leaves the planets room below */
+  padding: 40px 16px calc(40px + 16vh);
 }
 
 .name {

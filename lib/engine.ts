@@ -18,6 +18,7 @@ const STEP = 1000 / 30; // fixed 30fps: steadier, cheaper, and it reads as hand-
 
 type Theme = "light" | "dark";
 type Flyer = { spec: FlyerSpec; x: number; y: number; vy: number; t: number; pt: number; ang: number };
+type Streak = { x: number; y: number; vx: number; vy: number; life: number };
 type Comet = { t: number; ms: number; x0: number; y0: number; x1: number; y1: number; bow: number; trail: { x: number; y: number }[] };
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -52,7 +53,8 @@ export function startEngine(
 
   let flyers: Flyer[] = [];
   let comet: Comet | null = null;
-  let clock = 0, cometAt = 7000;
+  let streaks: Streak[] = [];
+  let clock = 0, streakAt = 1200, cometAt = 7000;
 
   let px = -1e4, py = -1e4;
   let parX = 0, parY = 0;
@@ -202,6 +204,42 @@ export function startEngine(
         (s.band ? s.band[0] + hash(Math.floor(f.t), s.seed, 5) * (s.band[1] - s.band[0]) : 0.15 + hash(Math.floor(f.t), s.seed, 5) * 0.7) * H;
       if (s.speed > 0 && f.x > W + margin) { f.x = -margin; f.y = reseed(); }
       if (s.speed < 0 && f.x < -margin) { f.x = W + margin; f.y = reseed(); }
+    }
+  }
+
+  function stepStreaks(dt: number) {
+    const spec = WORLD.streaks;
+    if (!spec) return;
+    if (clock > streakAt) {
+      const n = Math.floor(clock / 97);
+      const fromLeft = hash(n, 1, 311) > 0.5;
+      streaks.push({
+        x: fromLeft ? -40 : W + 40,
+        y: hash(n, 2, 313) * H * 0.8,
+        vx: (fromLeft ? 1 : -1) * spec.speed * (0.7 + hash(n, 3, 317) * 0.6),
+        vy: spec.speed * 0.34 * (0.5 + hash(n, 4, 319) * 0.8),
+        life: 1,
+      });
+      streakAt = clock + spec.every * (0.5 + hash(n, 5, 323) * 1.1);
+    }
+    const sec = dt / 1000;
+    for (const st of streaks) { st.x += st.vx * sec; st.y += st.vy * sec; st.life -= sec * 1.5; }
+    streaks = streaks.filter((st) => st.life > 0 && st.x > -220 && st.x < W + 220 && st.y < H + 120);
+  }
+
+  function drawStreaks(p: Palette) {
+    const spec = WORLD.streaks;
+    if (!spec) return;
+    const color = slotColor(p, spec.slot);
+    for (const st of streaks) {
+      for (let t = 0; t < spec.len; t++) {
+        const c = Math.floor((st.x - (st.vx / 60) * t * 0.5) / cw);
+        const r = Math.floor((st.y - (st.vy / 60) * t * 0.5) / chh);
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        const m = maskAt(c, r);
+        if (m <= 0.04) continue;
+        stamp(ctx!, color, t === 0 ? 11 : t < 3 ? 8 : t < 6 ? 5 : 0, c, r, (1 - t / spec.len) * Math.min(1, st.life * 1.6) * m);
+      }
     }
   }
 
@@ -355,6 +393,7 @@ export function startEngine(
     if (dt > 0) {
       clock += dt;
       stepFlyers(dt);
+      stepStreaks(dt);
       stepComet(dt);
       // the parallax eases toward the cursor, and back to centre when it leaves
       const tx = px < -1000 ? 0 : -(px / W - 0.5) * 2;
@@ -386,6 +425,7 @@ export function startEngine(
     }
 
     drawConstellations(p);
+    drawStreaks(p);
     drawComet(p);
     drawFlyers(p);
 
